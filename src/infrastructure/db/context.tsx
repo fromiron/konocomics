@@ -29,7 +29,7 @@ import type {
   ExportFileV1,
   ImportPreviewV1,
 } from "./export-v1";
-import type { ExternalWorkRecord, ProviderCacheRecord, RecommendationCacheRecord } from "./records";
+import type { ExternalWorkRecord, ProviderCacheRecord } from "./records";
 import { parseProfileAdjustments, parseRecommendationPolicies } from "./validation";
 
 export type PersistenceContextValue = {
@@ -72,8 +72,6 @@ export type PersistenceContextValue = {
     id: ExternalWorkId,
     expectedRecord?: ExternalWorkRecord,
   ): Promise<ExternalWorkRemovalResult>;
-  getRecommendationCache(inputHash: string): Promise<RecommendationCacheRecord | null>;
-  saveRecommendationCache(record: RecommendationCacheRecord): Promise<void>;
   getProviderCache(isbn: string): Promise<ProviderCacheRecord | null>;
   saveProviderCache(record: ProviderCacheRecord): Promise<ProviderCacheRecord>;
   exportUserData(
@@ -294,16 +292,6 @@ export function PersistenceProvider({ children, persistence }: PersistenceProvid
     [service],
   );
 
-  const getRecommendationCache = useCallback(
-    (inputHash: string) => service.getRecommendationCache(inputHash),
-    [service],
-  );
-
-  const saveRecommendationCache = useCallback(
-    (record: RecommendationCacheRecord) => service.saveRecommendationCache(record),
-    [service],
-  );
-
   const getProviderCache = useCallback((isbn: string) => service.getProviderCache(isbn), [service]);
 
   const saveProviderCache = useCallback(
@@ -388,8 +376,6 @@ export function PersistenceProvider({ children, persistence }: PersistenceProvid
     addExternalWorkIfAbsent,
     saveExternalUserRecord,
     removeExternalWork,
-    getRecommendationCache,
-    saveRecommendationCache,
     getProviderCache,
     saveProviderCache,
     exportUserData,

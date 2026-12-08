@@ -1,72 +1,130 @@
+import type {
+  PopularBookIdentity,
+  PopularCatalogMatches,
+} from "@/features/discovery/popular-catalog";
 import type { CatalogManifest } from "@/features/catalog/catalog-assets-schema";
-import type { RecommendationInput, RecommendationPlanEntry } from "@/domain/recommendation/types";
 
 import type {
+  RecommendationScreenProfile,
+  RecommendationDynamicInput,
   RecommendationPlanWorkerRequest,
   RecommendationPlanWorkerResponse,
+  RecommendationScreenQuery,
+  RecommendationScreenResult,
   TastePreviewInput,
   TastePreviewResult,
 } from "./recommendation-plan-worker-protocol";
 
-type PendingRequest = Readonly<{
-  resolve: (plan: RecommendationPlanEntry[]) => void;
+type PendingRequest = {
+  resolve: (response: RecommendationPlanWorkerResponse) => void;
   reject: (error: Error) => void;
-}>;
+};
+
+function readerInput({
+  records,
+  policies,
+  adjustments,
+}: RecommendationDynamicInput): RecommendationDynamicInput {
+  return {
+    records: records.map(
+      ({ workId, readingState, updatedAt, reaction, negativeReasons, droppedReasons }) => ({
+        workId,
+        readingState,
+        updatedAt,
+        reaction,
+        negativeReasons,
+        droppedReasons,
+      }),
+    ),
+    policies,
+    adjustments,
+  };
+}
 
 export class RecommendationPlanWorkerClient {
   private worker: Worker | null = null;
-  private readonly previews = new Map<
-    number,
-    { resolve: (preview: TastePreviewResult) => void; reject: (error: Error) => void }
-  >();
-  private initialized = false;
   private nextRequestId = 1;
+  private screenInput: RecommendationDynamicInput | null = null;
   private readonly pending = new Map<number, PendingRequest>();
 
-  async build(input: RecommendationInput): Promise<RecommendationPlanEntry[]> {
-    if (typeof Worker === "undefined") {
-      return (await import("@/domain/recommendation/rank")).buildRecommendationPlan(input);
-    }
-
-    const worker = this.worker ?? this.createWorker();
-    const requestId = this.nextRequestId++;
-    const request: RecommendationPlanWorkerRequest = {
-      type: "build",
-      requestId,
-      input: {
-        records: input.records,
-        adjustments: input.adjustments,
-        policies: input.policies,
-      },
-      ...(this.initialized
-        ? {}
-        : { staticInput: { catalog: input.catalog, context: input.context } }),
+  async screen(
+    manifest: CatalogManifest,
+    input: RecommendationDynamicInput,
+    query: RecommendationScreenQuery,
+  ): Promise<RecommendationScreenResult> {
+    const previous = this.screenInput;
+    const reuse =
+      this.worker !== null &&
+      previous?.records === input.records &&
+      previous.adjustments === input.adjustments &&
+      previous.policies === input.policies;
+    this.screenInput = {
+      records: input.records,
+      adjustments: input.adjustments,
+      policies: input.policies,
     };
-
-    return new Promise((resolve, reject) => {
-      this.pending.set(requestId, { resolve, reject });
-      try {
-        worker.postMessage(request);
-        this.initialized = true;
-      } catch (error) {
-        this.reset(error instanceof Error ? error : new Error("Recommendation worker failed"));
-      }
+    const response = await this.send({
+      type: "screen",
+      requestId: this.nextRequestId++,
+      manifest,
+      ...(reuse ? {} : { input: readerInput(input) }),
+      query,
     });
+    if (response.type !== "screen-result")
+      throw new Error("Unexpected recommendation screen response");
+    return response.screen;
   }
 
   async preview(manifest: CatalogManifest, input: TastePreviewInput): Promise<TastePreviewResult> {
+    const response = await this.send({
+      type: "preview",
+      requestId: this.nextRequestId++,
+      manifest,
+      input: { ...readerInput(input), baselineAdjustments: input.baselineAdjustments },
+    });
+    if (response.type !== "preview-result") throw new Error("Unexpected taste preview response");
+    return response.preview;
+  }
+
+  async profile(
+    manifest: CatalogManifest,
+    input: RecommendationDynamicInput,
+  ): Promise<RecommendationScreenProfile> {
+    const response = await this.send({
+      type: "profile",
+      requestId: this.nextRequestId++,
+      manifest,
+      input: readerInput(input),
+    });
+    if (response.type !== "profile-result")
+      throw new Error("Unexpected recommendation profile response");
+    return response.profile;
+  }
+
+  async discoveryMatches(
+    manifest: CatalogManifest,
+    items: readonly PopularBookIdentity[],
+    recordedWorkIds: readonly string[],
+  ): Promise<PopularCatalogMatches> {
+    if (items.length === 0) return { matches: {}, excludedIsbns: [] };
+    const response = await this.send({
+      type: "discovery",
+      requestId: this.nextRequestId++,
+      manifest,
+      items,
+      recordedWorkIds,
+    });
+    if (response.type !== "discovery-result") throw new Error("Unexpected discovery response");
+    return response.matches;
+  }
+
+  private send(request: RecommendationPlanWorkerRequest) {
     if (typeof Worker === "undefined") throw new Error("Recommendation Worker is unavailable");
     const worker = this.worker ?? this.createWorker();
-    const requestId = this.nextRequestId++;
-    return new Promise((resolve, reject) => {
-      this.previews.set(requestId, { resolve, reject });
+    return new Promise<RecommendationPlanWorkerResponse>((resolve, reject) => {
+      this.pending.set(request.requestId, { resolve, reject });
       try {
-        worker.postMessage({
-          type: "preview",
-          requestId,
-          manifest,
-          input,
-        } satisfies RecommendationPlanWorkerRequest);
+        worker.postMessage(request);
       } catch (error) {
         this.reset(error instanceof Error ? error : new Error("Recommendation worker failed"));
       }
@@ -83,22 +141,11 @@ export class RecommendationPlanWorkerClient {
     });
     worker.onmessage = (event: MessageEvent<RecommendationPlanWorkerResponse>) => {
       const response = event.data;
-      const preview = this.previews.get(response.requestId);
-      if (preview !== undefined) {
-        this.previews.delete(response.requestId);
-        if (response.type === "preview-result") preview.resolve(response.preview);
-        else
-          preview.reject(
-            new Error(response.type === "error" ? response.message : "Unexpected worker response"),
-          );
-        return;
-      }
-      if (response.type === "preview-result") return;
       const pending = this.pending.get(response.requestId);
       if (pending === undefined) return;
       this.pending.delete(response.requestId);
-      if (response.type === "result") pending.resolve(response.plan);
-      else pending.reject(new Error(response.message));
+      if (response.type === "error") pending.reject(new Error(response.message));
+      else pending.resolve(response);
     };
     worker.onerror = () => this.reset(new Error("Recommendation worker crashed"));
     worker.onmessageerror = () => this.reset(new Error("Recommendation worker response failed"));
@@ -109,7 +156,7 @@ export class RecommendationPlanWorkerClient {
   private reset(error: Error) {
     const worker = this.worker;
     this.worker = null;
-    this.initialized = false;
+    this.screenInput = null;
     if (worker !== null) {
       worker.onmessage = null;
       worker.onerror = null;
@@ -118,7 +165,5 @@ export class RecommendationPlanWorkerClient {
     }
     for (const request of this.pending.values()) request.reject(error);
     this.pending.clear();
-    for (const request of this.previews.values()) request.reject(error);
-    this.previews.clear();
   }
 }

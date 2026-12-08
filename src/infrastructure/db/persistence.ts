@@ -27,7 +27,7 @@ import {
   inspectExportFileV1,
   inspectExportJsonV1,
   parseCurrentCatalogIdentity,
-  runtimeMetaV2,
+  createRuntimeMeta,
   type CurrentCatalogIdentity,
   type DataMutationResult,
   type ExportFileV1,
@@ -41,7 +41,7 @@ import {
   hasValidExternalWorkIdentity,
 } from "./external-work";
 import { MemoryPersistenceBackend } from "./memory-backend";
-import type { ExternalWorkRecord, ProviderCacheRecord, RecommendationCacheRecord } from "./records";
+import type { ExternalWorkRecord, ProviderCacheRecord } from "./records";
 import {
   createDefaultRecommendationPolicies,
   createEmptyProfileAdjustments,
@@ -53,8 +53,6 @@ import {
   parseProfileAdjustments,
   parseProviderCacheIsbn,
   parseProviderCacheRecord,
-  parseRecommendationCacheRecord,
-  parseRecommendationInputHash,
   parseRecommendationPolicies,
   parseUserWork,
   parseUserWorks,
@@ -181,8 +179,6 @@ export interface Persistence {
   saveProfileAdjustments(adjustments: ProfileAdjustments): Promise<void>;
   getPolicies(): Promise<RecommendationPolicies>;
   savePolicies(policies: RecommendationPolicies): Promise<void>;
-  getRecommendationCache(inputHash: string): Promise<RecommendationCacheRecord | null>;
-  saveRecommendationCache(record: RecommendationCacheRecord): Promise<void>;
   getProviderCache(isbn: string): Promise<ProviderCacheRecord | null>;
   saveProviderCache(record: ProviderCacheRecord): Promise<ProviderCacheRecord>;
   getOnboardingCompletedAt(): Promise<string | null>;
@@ -772,57 +768,6 @@ export class ResilientPersistence implements Persistence {
     });
   }
 
-  async getRecommendationCache(inputHash: string): Promise<RecommendationCacheRecord | null> {
-    const validatedHash = parseRecommendationInputHash(inputHash);
-    return this.enqueue(async () => {
-      await this.initialize();
-      if (this.activeBackend.mode === "memory") {
-        return this.memoryBackend.getRecommendationCache(validatedHash);
-      }
-
-      let value: unknown | null;
-      try {
-        value = await this.activeBackend.getRecommendationCache(validatedHash);
-      } catch {
-        await this.degrade("operation-failed");
-        return this.memoryBackend.getRecommendationCache(validatedHash);
-      }
-
-      if (value === null) {
-        this.memoryBackend.synchronizeRecommendationCache(validatedHash, null);
-        return null;
-      }
-
-      try {
-        const record = parseRecommendationCacheRecord(value, validatedHash);
-        this.memoryBackend.synchronizeRecommendationCache(validatedHash, record);
-        return record;
-      } catch {
-        this.memoryBackend.synchronizeRecommendationCache(validatedHash, null);
-        return null;
-      }
-    });
-  }
-
-  async saveRecommendationCache(record: RecommendationCacheRecord): Promise<void> {
-    const validatedRecord = parseRecommendationCacheRecord(record);
-    return this.enqueue(async () => {
-      await this.initialize();
-      if (this.activeBackend.mode === "memory") {
-        await this.memoryBackend.setRecommendationCache(validatedRecord);
-        return;
-      }
-
-      try {
-        await this.activeBackend.setRecommendationCache(validatedRecord);
-        await this.memoryBackend.setRecommendationCache(validatedRecord);
-      } catch {
-        await this.degrade("operation-failed");
-        await this.memoryBackend.setRecommendationCache(validatedRecord);
-      }
-    });
-  }
-
   async getProviderCache(isbn: string): Promise<ProviderCacheRecord | null> {
     const validatedIsbn = parseProviderCacheIsbn(isbn);
     return this.enqueue(async () => {
@@ -939,7 +884,7 @@ export class ResilientPersistence implements Persistence {
     const catalog = parseCurrentCatalogIdentity(currentCatalog);
     const preview = await inspectExportFileV1(file, catalog);
     const snapshot = exportFileToSnapshot(preview.file);
-    const meta = runtimeMetaV2(catalog.catalogVersion);
+    const meta = createRuntimeMeta(catalog.catalogVersion);
     return this.enqueue(async () => {
       await this.initialize();
       if (this.activeBackend.mode === "memory") {
@@ -959,7 +904,7 @@ export class ResilientPersistence implements Persistence {
   }
 
   async deleteAllData(currentCatalogVersion: string): Promise<DataMutationResult> {
-    const meta = runtimeMetaV2(currentCatalogVersion);
+    const meta = createRuntimeMeta(currentCatalogVersion);
     return this.enqueue(async () => {
       await this.initialize();
       if (this.activeBackend.mode === "memory") {

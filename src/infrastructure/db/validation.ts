@@ -22,16 +22,12 @@ import type {
   RecommendationPolicies,
   UserWorkRecord,
 } from "@/domain/profile/types";
-import type { GroupContribution, RecommendationPlanEntry } from "@/domain/recommendation/types";
-import {
-  RECOMMENDATION_CACHE_SCHEMA_VERSION,
-  RECOMMENDATION_ENGINE_VERSION,
-} from "@/domain/recommendation/input-hash";
+import type { GroupContribution } from "@/domain/recommendation/types";
 import { isbnIdentityKey } from "@/domain/catalog/normalize";
 import { rakutenAvailabilitySchema, rakutenIsbnSchema } from "@/infrastructure/rakuten/schema";
 
 import type { OnboardingCommit } from "./backend";
-import type { ExternalWorkRecord, ProviderCacheRecord, RecommendationCacheRecord } from "./records";
+import type { ExternalWorkRecord, ProviderCacheRecord } from "./records";
 
 const EXTERNAL_REASON_PATTERN = /^external:[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -210,7 +206,6 @@ const externalWorkRecordsSchema = z
   });
 
 const timestampSchema = z.iso.datetime({ offset: true });
-const recommendationInputHashSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const adjustmentPreferenceSchema = z.enum(["veryLike", "like", "auto", "less", "exclude"]);
 const profileAdjustmentsSchema: z.ZodType<ProfileAdjustments> = z.strictObject({
   axes: z.partialRecord(z.enum(AXIS_IDS), adjustmentPreferenceSchema),
@@ -240,38 +235,6 @@ export const groupContributionSchema: z.ZodType<GroupContribution> = z.strictObj
   negativeReasonId: negativeReasonSchema.optional(),
   explainable: z.boolean(),
 });
-const recommendationPlanEntrySchema: z.ZodType<RecommendationPlanEntry> = z.strictObject({
-  workId: z.string().min(1),
-  tasteScore: z.number().finite().min(0).max(1),
-  confidence: z.number().finite().min(0).max(1),
-  confidenceLevel: z.enum(["high", "normal", "low"]),
-  bestAnchorId: z.string().min(1),
-  contributions: z.array(groupContributionSchema),
-  penaltiesApplied: z.array(negativeReasonSchema),
-  isDiscovery: z.boolean(),
-  majorThemeKey: z.string().min(1),
-  seriesGroupId: z.string().min(1),
-});
-const recommendationCacheRecordSchema: z.ZodType<RecommendationCacheRecord> = z.strictObject({
-  schemaVersion: z.literal(RECOMMENDATION_CACHE_SCHEMA_VERSION),
-  engineVersion: z.literal(RECOMMENDATION_ENGINE_VERSION),
-  inputHash: recommendationInputHashSchema,
-  plan: z.array(recommendationPlanEntrySchema).superRefine((entries, context) => {
-    const workIds = new Set<string>();
-    entries.forEach((entry, index) => {
-      if (workIds.has(entry.workId)) {
-        context.addIssue({
-          code: "custom",
-          path: [index, "workId"],
-          message: "Recommendation plan work ids must be unique",
-        });
-      }
-      workIds.add(entry.workId);
-    });
-  }),
-  computedAt: timestampSchema,
-});
-
 const httpsUrlSchema = z.url().refine((value) => new URL(value).protocol === "https:");
 const providerCacheRecordSchema: z.ZodType<ProviderCacheRecord> = z
   .strictObject({
@@ -394,24 +357,6 @@ export function createDefaultRecommendationPolicies(): RecommendationPolicies {
 
 export function parseRecommendationPolicies(value: unknown): RecommendationPolicies {
   return recommendationPoliciesSchema.parse(value);
-}
-
-export function parseRecommendationInputHash(value: unknown): string {
-  return recommendationInputHashSchema.parse(value);
-}
-
-export function parseRecommendationCacheRecord(
-  value: unknown,
-  expectedInputHash?: string,
-): RecommendationCacheRecord {
-  const record = recommendationCacheRecordSchema.parse(value);
-  if (
-    expectedInputHash !== undefined &&
-    record.inputHash !== parseRecommendationInputHash(expectedInputHash)
-  ) {
-    throw new Error("Recommendation cache key does not match its input hash");
-  }
-  return record;
 }
 
 export function parseProviderCacheIsbn(value: unknown): string {

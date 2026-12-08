@@ -37,23 +37,9 @@ function parseLocatedRecords<T>(
   records: readonly AuthorityRecord[],
   schema: z.ZodType<T>,
 ): { rows: Located<T>[]; issues: SourceIssue[] } {
-  const locatedResult = locatedCsvRowsSchema.safeParse(records);
-  if (!locatedResult.success) {
-    return {
-      rows: [],
-      issues: locatedResult.error.issues.map((issue) => ({
-        severity: "error",
-        code: "CSV_RECORD_ERROR",
-        file,
-        field: issue.path.join("."),
-        message: issue.message,
-      })),
-    };
-  }
-
   const rows: Located<T>[] = [];
   const issues: SourceIssue[] = [];
-  for (const located of locatedResult.data) {
+  for (const located of records) {
     const result = schema.safeParse(located.record);
     if (result.success) {
       rows.push({ file, row: located.row, value: result.data });
@@ -104,7 +90,20 @@ export function parseCsvContent<T>(
     };
   }
 
-  return parseLocatedRecords(file, parsed as AuthorityRecord[], schema);
+  const locatedResult = locatedCsvRowsSchema.safeParse(parsed);
+  if (!locatedResult.success) {
+    return {
+      rows: [],
+      issues: locatedResult.error.issues.map((issue) => ({
+        severity: "error",
+        code: "CSV_RECORD_ERROR",
+        file,
+        field: issue.path.join("."),
+        message: issue.message,
+      })),
+    };
+  }
+  return parseLocatedRecords(file, locatedResult.data, schema);
 }
 
 function loadFile<T>(sourceDirectory: string, file: string, schema: z.ZodType<T>) {

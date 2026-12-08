@@ -11,9 +11,8 @@ import { NativeSelect } from "@/components/design-system/native-select";
 import { SegmentedControl } from "@/components/design-system/segmented-control";
 import { SummarySection, summaryLinkClassName } from "@/components/layout/summary-section";
 import { Notice } from "@/components/design-system/notice";
-import recommendationContextJson from "@/data/generated/recommendation-context-v1.json";
 import { confirmedSeriesVolumeCounts } from "@/domain/catalog/series";
-import { recommendationContextSchema } from "@/domain/recommendation/context-schema";
+import { bundledRecommendationContext } from "@/features/catalog/bundled-recommendation-context";
 import { parseExternalWorkId, type ExternalWorkId } from "@/domain/catalog/external-work";
 import { isbnIdentityKey } from "@/domain/catalog/normalize";
 import type { CatalogV1, Work } from "@/domain/catalog/types";
@@ -40,8 +39,6 @@ import { WorkSearchSheet, type LibraryAddOutcome, type LibraryAddState } from ".
 
 import { libraryWorkSearchText, normalizeLibraryQuery } from "./search";
 
-const parsedRecommendationContext =
-  recommendationContextSchema.safeParse(recommendationContextJson);
 const PAGE_SIZE = 24;
 export type { LibraryRow } from "./library-media-cards";
 type SelectedRow = Readonly<
@@ -71,15 +68,12 @@ function compareRows(left: LibraryRow, right: LibraryRow, sort: LibrarySort) {
   return left.id < right.id ? -1 : left.id === right.id ? 0 : 1;
 }
 
-function matchesQuery(row: LibraryRow, query: string) {
-  if (query.length > WORK_QUERY_MAX_LENGTH) return false;
-  const normalized = normalizeLibraryQuery(query);
-  if (normalized === "") return true;
+function matchesQuery(row: LibraryRow, normalizedQuery: string) {
   const text =
     row.kind === "catalog"
       ? libraryWorkSearchText(row.work)
       : [rowTitle(row), ...rowCreators(row)].map(normalizeLibraryQuery).join(" ");
-  return text.includes(normalized) || normalizeLibraryQuery(row.id).includes(normalized);
+  return text.includes(normalizedQuery) || normalizeLibraryQuery(row.id).includes(normalizedQuery);
 }
 
 function parseLibraryState(value: unknown): LibraryStateFilter | undefined {
@@ -178,10 +172,7 @@ export function LibraryView({
     () =>
       confirmedSeriesVolumeCounts(
         catalog,
-        (workId) =>
-          parsedRecommendationContext.success
-            ? parsedRecommendationContext.data.constraintByWorkId[workId]?.volumeCount
-            : undefined,
+        (workId) => bundledRecommendationContext.constraintByWorkId[workId]?.volumeCount,
         catalog.works.map((work) => work.id),
       ),
     [catalog],
@@ -202,18 +193,18 @@ export function LibraryView({
     });
     return next;
   }, [externalWorks, userWorks, workById]);
-  const visibleRows = useMemo(
-    () =>
-      rows
-        ?.filter(
-          (row) =>
-            matchesQuery(row, query) &&
-            (activeState === null || row.record.readingState === activeState) &&
-            (!favoriteOnly || row.record.reaction === "favorite"),
-        )
-        .sort((left, right) => compareRows(left, right, sort)) ?? [],
-    [activeState, favoriteOnly, query, rows, sort],
-  );
+  const visibleRows = useMemo(() => {
+    if (rows === undefined || query.length > WORK_QUERY_MAX_LENGTH) return [];
+    const normalizedQuery = normalizeLibraryQuery(query);
+    return rows
+      .filter(
+        (row) =>
+          (activeState === null || row.record.readingState === activeState) &&
+          (!favoriteOnly || row.record.reaction === "favorite") &&
+          (normalizedQuery === "" || matchesQuery(row, normalizedQuery)),
+      )
+      .sort((left, right) => compareRows(left, right, sort));
+  }, [activeState, favoriteOnly, query, rows, sort]);
   const stateCounts = useMemo(
     () =>
       Object.fromEntries(

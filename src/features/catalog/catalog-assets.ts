@@ -74,12 +74,40 @@ export async function readCatalogNode(hash: string): Promise<CatalogNode> {
 }
 
 export type CatalogSelection = { catalog: CatalogV1; context: RecommendationContext };
+/** Resolve at most the five eligible positive records needed by the public and recommendation guards. */
+export async function loadProfileWitnesses(
+  manifest: CatalogManifest,
+  positiveIds: readonly string[],
+) {
+  const ids = [...new Set(positiveIds)];
+  if (ids.length < 5) return [];
+  const directory = await readCatalogNode(manifest.eligibilityRoot);
+  if (directory.kind !== "directory") throw new Error("Invalid eligibility directory");
+  const witnesses: string[] = [];
+  for (let offset = 0; offset < ids.length && witnesses.length < 5; offset += 5) {
+    const matches = await Promise.all(
+      ids.slice(offset, offset + 5).map(async (id) => {
+        const prefix = (await sha256(id))[0]!;
+        const hash = directory.children[prefix];
+        if (hash === undefined) return undefined;
+        const node = await readCatalogNode(hash);
+        if (node.kind !== "eligibility") throw new Error("Invalid eligibility index");
+        return node.workIds.includes(id) ? id : undefined;
+      }),
+    );
+    for (const id of matches) if (id !== undefined && witnesses.length < 5) witnesses.push(id);
+  }
+  return witnesses;
+}
+
 /** A selection is complete only for the requested IDs; never use it for whole-catalog ranking. */
 export async function loadCatalogSelection(
   manifest: CatalogManifest,
   workIds: readonly string[],
 ): Promise<CatalogSelection> {
   const leaves = new Map<string, Extract<CatalogNode, { kind: "leaf" }>>();
+  // A large selection can outgrow the shared cache before all of its IDs have been visited.
+  const visited = new Map<string, Promise<CatalogNode>>();
   const ids = [...new Set(workIds)];
   let cursor = 0;
   await Promise.all(
@@ -90,11 +118,17 @@ export async function loadCatalogSelection(
         let hash: string | undefined = manifest.root;
         let depth = 0;
         while (hash !== undefined) {
-          const node = await readCatalogNode(hash);
+          let request = visited.get(hash);
+          if (request === undefined) {
+            request = readCatalogNode(hash);
+            visited.set(hash, request);
+          }
+          const node: CatalogNode = await request;
           if (node.kind === "leaf") {
             leaves.set(hash, node);
             break;
           }
+          if (node.kind !== "directory") throw new Error("Invalid personal Catalog node");
           if (depth >= 64) throw new Error("Invalid Catalog directory depth");
           hash = node.children[key[depth++]!];
         }
@@ -152,7 +186,7 @@ export function combineCatalogLeaves(
 /** Used by the Worker: every leaf must succeed before the full candidate pool is available. */
 export async function loadCompleteCatalog(manifest: CatalogManifest): Promise<CatalogSelection> {
   const leaves: Extract<CatalogNode, { kind: "leaf" }>[] = [];
-  let queue = [manifest.recommendationRoot];
+  const queue = [manifest.recommendationRoot];
   const seen = new Set<string>();
   while (queue.length > 0) {
     const batch = queue.splice(0, 4);
@@ -165,7 +199,8 @@ export async function loadCompleteCatalog(manifest: CatalogManifest): Promise<Ca
     );
     for (const node of nodes) {
       if (node.kind === "leaf") leaves.push(node);
-      else queue = [...queue, ...Object.values(node.children)];
+      else if (node.kind === "directory") queue.push(...Object.values(node.children));
+      else throw new Error("Invalid recommendation Catalog node");
     }
   }
   return combineCatalogLeaves(manifest, leaves);

@@ -10,7 +10,12 @@ import type { UserWorkRecord } from "@/domain/profile/types";
 import { entrySource } from "@/features/landing/entry-source";
 import { DnaSharePage } from "@/features/share/dna-share-page";
 import type * as Rakuten from "@/infrastructure/rakuten";
-import { dnaSharePageStrings, explanationLexicon, workDetailStrings } from "@/lib/strings";
+import {
+  catalogStrings,
+  dnaSharePageStrings,
+  explanationLexicon,
+  workDetailStrings,
+} from "@/lib/strings";
 import { createTestWork } from "../../helpers/catalog";
 
 const strings = dnaSharePageStrings;
@@ -18,6 +23,7 @@ const isbn = "9780306406157";
 
 const testState = vi.hoisted(() => ({
   userWorks: [] as UserWorkRecord[] | undefined,
+  loadCatalogSelection: vi.fn(),
   saveProviderCache: vi.fn(),
   requestRakutenBook: vi.fn(),
 }));
@@ -72,13 +78,8 @@ const catalog: CatalogV1 = {
   representativeVolumeByWorkId: { "fire-punch": "fire-punch-v1" },
 };
 
-vi.mock("@/features/catalog/catalog-provider", () => ({
-  useCatalog: () => catalog,
-  useCatalogIdentity: () => ({
-    catalogVersion: catalog.catalogVersion,
-    workIds: catalog.works.map((entry) => entry.id),
-    profileWorkIds: catalog.works.map((entry) => entry.id),
-  }),
+vi.mock("@/features/catalog/catalog-assets", () => ({
+  loadCatalogSelection: testState.loadCatalogSelection,
 }));
 
 vi.mock("@/features/catalog/personal-catalog-provider", async () => {
@@ -108,6 +109,7 @@ vi.mock("@/infrastructure/rakuten", async (importOriginal) => ({
 
 afterEach(() => {
   cleanup();
+  testState.loadCatalogSelection.mockReset();
   testState.requestRakutenBook.mockReset();
 });
 
@@ -115,7 +117,8 @@ const search =
   "?v=1&dna=4432&ax=93a2&top=012&w=akira,a-silent-voice,retired-work&e=01,1,&n=5&r=fire-punch:darkness,jujutsu-kaisen,retired-work:pacing";
 
 describe("DnaSharePage", () => {
-  it("renders the shared DNA, skipping works the Catalog no longer has", async () => {
+  it("loads only the shared works and skips works the Catalog no longer has", async () => {
+    testState.loadCatalogSelection.mockResolvedValueOnce({ catalog });
     testState.requestRakutenBook.mockResolvedValue({
       title: "ファイアパンチ 1",
       author: "藤本タツキ",
@@ -131,7 +134,15 @@ describe("DnaSharePage", () => {
     });
     render(<DnaSharePage search={search} />);
 
-    expect(screen.getByRole("heading", { level: 1, name: strings.title })).toBeTruthy();
+    expect(screen.getByText(strings.loading)).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: strings.title })).toBeTruthy();
+    expect(testState.loadCatalogSelection).toHaveBeenCalledExactlyOnceWith(expect.anything(), [
+      "akira",
+      "a-silent-voice",
+      "retired-work",
+      "fire-punch",
+      "jujutsu-kaisen",
+    ]);
     expect(screen.getByText(strings.basis(5))).toBeTruthy();
     expect(entrySource()).toBe("share-card");
 
@@ -188,5 +199,14 @@ describe("DnaSharePage", () => {
     expect(screen.getByRole("heading", { level: 1, name: strings.invalid.title })).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
     expect(screen.getByRole("link", { name: strings.cta.byVisitor.new })).toBeTruthy();
+    expect(testState.loadCatalogSelection).not.toHaveBeenCalled();
+  });
+
+  it("shows the Catalog error when a valid link's lookup fails", async () => {
+    testState.loadCatalogSelection.mockRejectedValueOnce(new Error("Catalog unavailable"));
+    render(<DnaSharePage search={search} />);
+
+    expect(await screen.findByRole("heading", { name: catalogStrings.loadError })).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
   });
 });

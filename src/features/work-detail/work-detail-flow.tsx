@@ -11,7 +11,6 @@ import { coverSourceForSize } from "@/components/cover/CoverImage";
 import { Button, buttonClassName } from "@/components/design-system/button";
 import { Notice } from "@/components/design-system/notice";
 import { SegmentedControl } from "@/components/design-system/segmented-control";
-import { PageHeader } from "@/components/layout/page-header";
 import { SectionHeading } from "@/components/layout/section-heading";
 import { Snackbar, type SnackbarNotice } from "@/components/layout/snackbar";
 import { LeadReasonText } from "@/components/media/lead-reason-text";
@@ -22,8 +21,6 @@ import { controlSpring } from "@/components/design-system/spring-selection";
 import { useLiveReducedMotion } from "@/components/motion/use-live-reduced-motion";
 import { pageEntryFadeProps, usePageEntryMotion } from "@/components/motion/use-page-entry-motion";
 import { useSaveConfirmation } from "@/components/motion/use-save-confirmation";
-import recommendationContextJson from "@/data/generated/recommendation-context-v1.json";
-import { confirmedSeriesVolumeCounts } from "@/domain/catalog/series";
 import { GENRE_TAGS, THEME_TAGS } from "@/domain/catalog/constants";
 import { normalizeIsbn } from "@/domain/catalog/normalize";
 import type { CatalogV1, Work } from "@/domain/catalog/types";
@@ -35,12 +32,12 @@ import {
 } from "@/domain/profile/catalog-profile";
 import { summarizeMangaDna } from "@/domain/profile/dna-summary";
 import type { Reaction, ReadingState, UserWorkRecord } from "@/domain/profile/types";
-import { recommendationContextSchema } from "@/domain/recommendation/context-schema";
+import type { CatalogSelection } from "@/features/catalog/catalog-assets";
+import { runtimeManifest } from "@/features/catalog/runtime-manifest";
+import type { WorkDetailAsset } from "./detail-asset";
+import { useContrastShelf } from "./use-contrast-shelf";
 import { scoreWorkCompatibility } from "@/domain/recommendation/rank";
-import { selectContrastingWorks } from "@/domain/recommendation/contrast";
-import { selectRelatedWorks } from "@/domain/recommendation/related";
 import type { RecommendationInput } from "@/domain/recommendation/types";
-import { useCatalog } from "@/features/catalog/catalog-provider";
 import { WorkDetailShell } from "@/features/work-detail/work-detail-shell";
 import { SameAuthorSection } from "@/features/work-detail/same-author-banner";
 import { ShareButton } from "@/features/work-detail/share-button";
@@ -52,7 +49,6 @@ import {
   collectWorkEvidence,
   resolveWorkBookMetadata,
   type WorkEvidence,
-  selectSameAuthorWorks,
 } from "@/features/work-detail/work-detail-data";
 import {
   createRecommendationCoverTargets,
@@ -72,6 +68,7 @@ import {
   type ProviderCacheState,
 } from "@/infrastructure/rakuten";
 import {
+  catalogStrings,
   coverStrings,
   libraryStrings,
   navigationStrings,
@@ -81,8 +78,6 @@ import {
   explanationLexicon,
 } from "@/lib/strings";
 
-const parsedRecommendationContext =
-  recommendationContextSchema.safeParse(recommendationContextJson);
 const REACTIONS = ["favorite", "liked", "neutral", "disliked"] as const;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
@@ -198,36 +193,18 @@ function genreThemeIds(work: Work): ExplanationFactorId[] {
   ];
 }
 
-/** The series length the Catalog vouches for, or 0; see `confirmedSeriesVolumeCounts`. */
-function seriesVolumeCount(catalog: CatalogV1, workId: string) {
-  return (
-    confirmedSeriesVolumeCounts(
-      catalog,
-      (id) =>
-        parsedRecommendationContext.success
-          ? parsedRecommendationContext.data.constraintByWorkId[id]?.volumeCount
-          : undefined,
-      [workId],
-    ).get(workId) ?? 0
-  );
-}
-
-function sameAuthorMeta(catalog: CatalogV1, work: Work) {
-  const context = parsedRecommendationContext.success ? parsedRecommendationContext.data : null;
-  const market = context?.marketSnapshot.byWorkId[work.id];
-  if (market?.reviewAverage !== undefined && market.reviewCount !== undefined) {
-    return workDetailStrings.sameAuthor.reviews(market.reviewAverage, market.reviewCount);
-  }
-  // Without reviews, fall back to known series facts only; an unknown status adds nothing.
-  const volumeCount = seriesVolumeCount(catalog, work.id);
+function sameAuthorMeta(work: NonNullable<NonNullable<WorkDetailAsset["sameAuthor"]>["featured"]>) {
+  if (work.reviewAverage !== undefined && work.reviewCount !== undefined)
+    return workDetailStrings.sameAuthor.reviews(work.reviewAverage, work.reviewCount);
   return [
     ...(work.status === "unknown" ? [] : [recommendationStrings.workStatus[work.status]]),
-    ...(volumeCount < 1 ? [] : [recommendationStrings.volumeCount(volumeCount)]),
+    ...(work.volumeCount < 1 ? [] : [recommendationStrings.volumeCount(work.volumeCount)]),
   ].join(" · ");
 }
 
 function compatibilityFor(options: {
   catalog: CatalogV1;
+  context: RecommendationInput["context"];
   work: Work;
   records: readonly UserWorkRecord[] | undefined;
   adjustments: RecommendationInput["adjustments"] | undefined;
@@ -242,12 +219,7 @@ function compatibilityFor(options: {
     // Only a work the engine could score invites the reader to build a profile.
     return work.eligibility.recommendationEligible ? { kind: "noProfile" } : { kind: "hidden" };
   }
-  if (
-    records === undefined ||
-    adjustments === undefined ||
-    policies === undefined ||
-    !parsedRecommendationContext.success
-  ) {
+  if (records === undefined || adjustments === undefined || policies === undefined) {
     return { kind: "unavailable" };
   }
 
@@ -258,7 +230,7 @@ function compatibilityFor(options: {
         records: [...records],
         adjustments,
         policies,
-        context: parsedRecommendationContext.data,
+        context: options.context,
       },
       workId,
     );
@@ -852,7 +824,50 @@ function CompatibilitySection({
   );
 }
 
-function WorkDetailContent({ catalog, work }: Readonly<{ catalog: CatalogV1; work: Work }>) {
+export function WorkDetailFlow({
+  detail,
+  personal,
+  personalError,
+}: Readonly<{
+  detail: WorkDetailAsset;
+  personal: CatalogSelection | null;
+  personalError: boolean;
+}>) {
+  const {
+    work,
+    representative: representativeVolume,
+    sameAuthor,
+    nearby: nearbyWorks,
+    volumeCount,
+  } = detail;
+  const { catalog, context } = useMemo(() => {
+    // The score needs only this work and the reader's actual records, including negative anchors.
+    const works = personal?.catalog.works.filter((other) => other.id !== work.id) ?? [];
+    const catalog: CatalogV1 = {
+      schemaVersion: 1,
+      catalogVersion: detail.catalogVersion,
+      factorDictionaryVersion: "v1",
+      works: [...works, work],
+      volumes: personal?.catalog.volumes ?? [],
+      representativeVolumeByWorkId: personal?.catalog.representativeVolumeByWorkId ?? {},
+    };
+    const context: RecommendationInput["context"] = {
+      constraintByWorkId: {
+        ...personal?.context.constraintByWorkId,
+        ...(detail.constraint ? { [work.id]: detail.constraint } : {}),
+      },
+      marketSnapshot: {
+        catalogVersion: detail.catalogVersion,
+        catalogAverageRating: runtimeManifest.catalogAverageRating,
+        byWorkId: {
+          ...personal?.context.marketSnapshot.byWorkId,
+          ...(detail.market ? { [work.id]: detail.market } : {}),
+        },
+      },
+    };
+    return { catalog, context };
+  }, [personal, detail, work]);
+
   const pageEntryMotion = usePageEntryMotion({ enabled: true, identity: work.id });
   const {
     adjustments,
@@ -866,10 +881,6 @@ function WorkDetailContent({ catalog, work }: Readonly<{ catalog: CatalogV1; wor
     status,
     userWorks,
   } = usePersistence();
-  const representativeVolumeId = catalog.representativeVolumeByWorkId[work.id];
-  const representativeVolume = catalog.volumes.find(
-    (volume) => volume.id === representativeVolumeId,
-  );
   const isbn = representativeVolume?.isbn ?? null;
   const [providerAttempt, setProviderAttempt] = useState(0);
   const [providerLoad, setProviderLoad] = useState<ProviderLoadState>({
@@ -880,74 +891,72 @@ function WorkDetailContent({ catalog, work }: Readonly<{ catalog: CatalogV1; wor
   const currentRecord = userWorks?.find((record) => record.workId === work.id);
   const factorIds = useMemo(() => genreThemeIds(work), [work]);
   const tasteAxes = useMemo(() => {
-    if (userWorks === undefined || !hasCatalogBackedProfile(userWorks, catalog.works)) return null;
+    if (
+      personal === null ||
+      userWorks === undefined ||
+      !hasCatalogBackedProfile(userWorks, catalog.works)
+    )
+      return null;
     const catalogWorkIds = new Set(catalog.works.map((candidate) => candidate.id));
     const profileRecords = recommendationProfileRecords(
       userWorks.filter((record) => catalogWorkIds.has(record.workId)),
       catalog.works,
     );
     return summarizeMangaDna(catalog.works, profileRecords).axes;
-  }, [catalog.works, userWorks]);
+  }, [catalog.works, personal, userWorks]);
   const compatibility = useMemo(
     () =>
       compatibilityFor({
         catalog,
         work,
-        records: userWorks,
+        context,
+        records: personal === null ? undefined : userWorks,
         adjustments,
         policies,
       }),
-    [adjustments, catalog, policies, userWorks, work],
+    [adjustments, catalog, context, personal, policies, userWorks, work],
   );
-  const nearbyWorks = useMemo(
-    () => selectRelatedWorks({ source: work, candidates: catalog.works }),
-    [catalog.works, work],
-  );
-  const sameAuthor = useMemo(
+  const excludedContrastIds = useMemo(
     () =>
-      selectSameAuthorWorks(catalog, work, (workId) =>
-        parsedRecommendationContext.success
-          ? parsedRecommendationContext.data.marketSnapshot.byWorkId[workId]?.reviewCount
-          : undefined,
-      ),
-    [catalog, work],
+      userWorks === undefined
+        ? null
+        : new Set([
+            ...(compatibility.kind === "ready"
+              ? compatibility.evidence.map((item) => item.work.id)
+              : []),
+            ...userWorks
+              .filter(
+                (record) => record.readingState !== "planned" || record.reaction === "disliked",
+              )
+              .map((record) => record.workId),
+          ]),
+    [compatibility, userWorks],
   );
-  const contrastingWorks = useMemo(() => {
-    if (userWorks === undefined) return [];
-    return selectContrastingWorks({
-      source: work,
-      candidates: catalog.works,
-      excludedWorkIds: [
-        ...nearbyWorks.map((related) => related.work.id),
-        ...(sameAuthor === null || sameAuthor.featured === null ? [] : [sameAuthor.featured.id]),
-        ...(sameAuthor?.others.map((other) => other.id) ?? []),
-        ...(compatibility.kind === "ready"
-          ? compatibility.evidence.map((item) => item.work.id)
-          : []),
-        ...userWorks
-          .filter((record) => record.readingState !== "planned" || record.reaction === "disliked")
-          .map((record) => record.workId),
-      ],
-    });
-  }, [catalog, compatibility, nearbyWorks, sameAuthor, userWorks, work]);
+  const {
+    cards: contrastingWorks,
+    error: contrastError,
+    retry: retryContrast,
+  } = useContrastShelf(detail, excludedContrastIds);
+  const staticCards = useMemo(
+    () => [
+      ...(sameAuthor?.featured ? [sameAuthor.featured] : []),
+      ...(sameAuthor?.others ?? []),
+      ...nearbyWorks,
+    ],
+    [sameAuthor, nearbyWorks],
+  );
   const coverTargets = useMemo(() => {
-    const anchorWorkIds =
+    const anchors =
       compatibility.kind === "ready" ? compatibility.evidence.map((item) => item.work.id) : [];
-    const orderedWorkIds = [
-      ...new Set([
-        ...anchorWorkIds,
-        ...(sameAuthor === null
-          ? []
-          : [
-              ...(sameAuthor.featured === null ? [] : [sameAuthor.featured.id]),
-              ...sameAuthor.others.map((other) => other.id),
-            ]),
-        ...nearbyWorks.map((related) => related.work.id),
-        ...contrastingWorks.map((entry) => entry.work.id),
-      ]),
-    ];
-    return createRecommendationCoverTargets(catalog, orderedWorkIds);
-  }, [catalog, compatibility, contrastingWorks, nearbyWorks, sameAuthor]);
+    const targets = createRecommendationCoverTargets(catalog, anchors);
+    const covered = new Set(targets.map(({ workId }) => workId));
+    for (const card of [...staticCards, ...contrastingWorks]) {
+      if (!card.isbn || covered.has(card.id)) continue;
+      targets.push({ workId: card.id, isbn: normalizeIsbn(card.isbn) });
+      covered.add(card.id);
+    }
+    return targets;
+  }, [catalog, compatibility, staticCards, contrastingWorks]);
   const { coverUrls, requestCover } = useRecommendationCovers({
     targets: coverTargets,
     getProviderCache,
@@ -1070,7 +1079,6 @@ function WorkDetailContent({ catalog, work }: Readonly<{ catalog: CatalogV1; wor
     metadata?.affiliateUrl ?? metadata?.itemUrl ?? visibleProvider.cache?.fallbackItemUrl;
   const providerHref = directUrl ?? buildRakutenBooksSearchUrl(work.title);
   const isDirectProviderLink = directUrl !== undefined;
-  const volumeCount = seriesVolumeCount(catalog, work.id);
   const heroCoverUrl =
     bookMetadata.imageUrl === undefined ? null : coverSourceForSize(bookMetadata.imageUrl, 600);
   const statusLabel =
@@ -1166,6 +1174,14 @@ function WorkDetailContent({ catalog, work }: Readonly<{ catalog: CatalogV1; wor
             onCoverVisible={requestCover}
             state={compatibility}
           />
+          {personalError ? (
+            <Notice tone="warn">
+              {catalogStrings.loadError}{" "}
+              <Button onClick={() => window.location.reload()} variant="ghost">
+                {catalogStrings.retry}
+              </Button>
+            </Notice>
+          ) : null}
           {status.state === "degraded" ? (
             <Notice tone="warn">{workDetailStrings.storageWarning}</Notice>
           ) : null}
@@ -1367,25 +1383,37 @@ function WorkDetailContent({ catalog, work }: Readonly<{ catalog: CatalogV1; wor
         {sameAuthor === null ? null : (
           <div className="mx-auto w-full max-w-[var(--layout-width-media)] px-[var(--layout-page-padding)] pt-[var(--space-section)]">
             <SameAuthorSection
-              authors={sameAuthor.authors}
-              sharedAuthorsByWorkId={sameAuthor.sharedAuthorsByWorkId}
+              section={sameAuthor}
               coverUrlOf={(workId) =>
                 coverUrls.get(workId) ??
-                catalog.volumes.find(
-                  (volume) => volume.id === catalog.representativeVolumeByWorkId[workId],
-                )?.metadata?.imageUrl
+                (sameAuthor.featured?.id === workId
+                  ? sameAuthor.featured
+                  : sameAuthor.others.find((other) => other.id === workId)
+                )?.imageUrl
               }
-              featured={sameAuthor.featured}
-              featuredMeta={
-                sameAuthor.featured === null ? "" : sameAuthorMeta(catalog, sameAuthor.featured)
-              }
+              featuredMeta={sameAuthor.featured ? sameAuthorMeta(sameAuthor.featured) : ""}
               onCoverVisible={requestCover}
-              others={sameAuthor.others}
             />
           </div>
         )}
+        {contrastError ? (
+          <Notice tone="warn">
+            {catalogStrings.loadError}{" "}
+            <Button onClick={retryContrast} variant="ghost">
+              {catalogStrings.retry}
+            </Button>
+          </Notice>
+        ) : null}
         {nearbyWorks.length === 0 && contrastingWorks.length === 0 ? null : (
           <div className="mx-auto grid w-full max-w-[var(--layout-width-media)] gap-[var(--space-shelf)] px-[var(--layout-page-padding)] pt-[var(--space-section)]">
+            {contrastError ? (
+              <Notice tone="warn">
+                {catalogStrings.loadError}{" "}
+                <Button onClick={retryContrast} variant="ghost">
+                  {catalogStrings.retry}
+                </Button>
+              </Notice>
+            ) : null}
             {nearbyWorks.length === 0 ? null : (
               <RankingShelf
                 compactHeading
@@ -1395,14 +1423,12 @@ function WorkDetailContent({ catalog, work }: Readonly<{ catalog: CatalogV1; wor
                 title={workDetailStrings.related.heading(work.title)}
                 trackClassName="!pb-[var(--space-1)]"
               >
-                {nearbyWorks.map(({ work: related, contributions }) => {
-                  const lead = contributions[0];
-                  if (lead === undefined) return null;
-                  const label = explanationLexicon.factorLabels[lead.factorId];
+                {nearbyWorks.map((related) => {
+                  const label = explanationLexicon.factorLabels[related.factorId];
                   const reason =
-                    lead.group === "genre"
+                    related.group === "genre"
                       ? workDetailStrings.related.genreReason(label)
-                      : lead.group === "theme"
+                      : related.group === "theme"
                         ? workDetailStrings.related.themeReason(label)
                         : workDetailStrings.related.axisReason(label);
                   const genreLabels = related.genres
@@ -1440,27 +1466,4 @@ function WorkDetailContent({ catalog, work }: Readonly<{ catalog: CatalogV1; wor
       </main>
     </>
   );
-}
-
-export function WorkDetailFlow({ workId }: Readonly<{ workId: string }>) {
-  const catalog = useCatalog();
-  const work = catalog.works.find((candidate) => candidate.id === workId);
-
-  if (work === undefined) {
-    return (
-      <main className="mx-auto grid min-h-[calc(100dvh-var(--layout-mobile-navigation-clearance))] w-full max-w-[var(--layout-width-reading)] content-center justify-items-start gap-[var(--space-4)] p-[var(--layout-page-padding)]">
-        <PageHeader title={workDetailStrings.notFound.title}>
-          <p>{workDetailStrings.notFound.description}</p>
-        </PageHeader>
-        <Link
-          className="inline-flex min-h-[var(--control-min-size)] items-center font-bold text-accent-ink underline underline-offset-[var(--space-content-tight)]"
-          to="/recommendations"
-        >
-          {workDetailStrings.notFound.recommendations}
-        </Link>
-      </main>
-    );
-  }
-
-  return <WorkDetailContent catalog={catalog} work={work} />;
 }

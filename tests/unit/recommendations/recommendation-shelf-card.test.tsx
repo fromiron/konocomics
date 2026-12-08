@@ -8,7 +8,8 @@ import catalogJson from "@/data/generated/catalog-v1.json";
 import { catalogV1Schema } from "@/domain/catalog/schema";
 import type { RecommendationPlanEntry } from "@/domain/recommendation/types";
 import { RecommendationShelfCard } from "@/features/recommendations/recommendation-shelf-card";
-import { mediaStrings } from "@/lib/strings";
+import { generateTasteExplanation } from "@/domain/explanation/generate";
+import { explanationLexicon, mediaStrings } from "@/lib/strings";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({
@@ -78,7 +79,13 @@ function renderShelfCard(
     <RecommendationShelfCard
       busy={false}
       coverUrl={coverUrl}
-      entry={entry}
+      leadReason={
+        generateTasteExplanation({
+          ...entry,
+          lexicon: explanationLexicon,
+          resolveTitle: () => work.title,
+        }).positiveReasons[0]
+      }
       onCompleted={vi.fn()}
       onHidden={vi.fn()}
       onPlanned={vi.fn()}

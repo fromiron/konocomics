@@ -19,7 +19,7 @@
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript_strict-0B1018?style=flat-square&logo=typescript&logoColor=DCA55E" />
   <img alt="Tailwind CSS 4" src="https://img.shields.io/badge/Tailwind_CSS_4-0B1018?style=flat-square&logo=tailwindcss&logoColor=DCA55E" />
   <img alt="Local-first IndexedDB" src="https://img.shields.io/badge/Local--first-IndexedDB-0B1018?style=flat-square&labelColor=0B1018&color=1B232D" />
-  <img alt="Node 24" src="https://img.shields.io/badge/Node-24-0B1018?style=flat-square&logo=nodedotjs&logoColor=DCA55E" />
+  <img alt="Node 26" src="https://img.shields.io/badge/Node-26-0B1018?style=flat-square&logo=nodedotjs&logoColor=DCA55E" />
 </p>
 
 <p align="center">
@@ -193,7 +193,7 @@ flowchart LR
 
 ## ローカルで動かす
 
-**Node.js 24** と **pnpm 10** が必要です。
+**Node.js 26** と **pnpm 10** が必要です。
 
 ```bash
 pnpm install

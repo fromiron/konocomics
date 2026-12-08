@@ -115,6 +115,32 @@ describe("incremental Catalog assets", () => {
     expect(yields).toBeGreaterThan(1);
     expect(next.value).toEqual(expected);
   });
+  it("checks five exact positive IDs using only the lightweight eligibility buckets", async () => {
+    const fetcher = serve();
+    const eligible = catalog.works.filter((work) => work.eligibility.recommendationEligible);
+    const libraryOnly = catalog.works.find((work) => !work.eligibility.recommendationEligible)!;
+    const { loadProfileWitnesses } = await import("@/features/catalog/catalog-assets");
+    expect(
+      await loadProfileWitnesses(runtime.manifest, [
+        "missing",
+        libraryOnly.id,
+        ...eligible.map(({ id }) => id),
+      ]),
+    ).toEqual(eligible.slice(0, 5).map(({ id }) => id));
+    expect(fetcher.mock.calls.length).toBeLessThanOrEqual(11);
+    for (const [url] of fetcher.mock.calls) {
+      const hash = url.split("/").pop()!.replace(".json", "");
+      expect(JSON.parse(runtime.assets.get(hash)!).kind).not.toBe("leaf");
+    }
+  });
+  it("reads each node only once when a large library exceeds the shared memory cache", async () => {
+    const fetcher = serve();
+    const { loadCatalogSelection } = await import("@/features/catalog/catalog-assets");
+    const ids = catalog.works.slice(0, 200).map(({ id }) => id);
+    const selected = await loadCatalogSelection(runtime.manifest, ids);
+    expect(selected.catalog.works.map(({ id }) => id)).toEqual(ids);
+    expect(new Set(fetcher.mock.calls.map(([url]) => url)).size).toBe(fetcher.mock.calls.length);
+  });
   it("rejects corruption and retries failed requests instead of caching a failure", async () => {
     const fetcher = serve();
     fetcher.mockImplementationOnce(async () => new Response("{}"));

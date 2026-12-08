@@ -14,20 +14,17 @@ import { ExpandableMediaCard } from "@/components/media/expandable-media-card";
 import { LeadReasonText } from "@/components/media/lead-reason-text";
 import { RankingCardBody, rankingCardLinkLabel } from "@/components/media/ranking-card";
 import { StateActionRow } from "@/components/media/state-action-row";
-import type { Work } from "@/domain/catalog/types";
-import { generateTasteExplanation } from "@/domain/explanation/generate";
-import type { TasteRecommendationExplanation } from "@/domain/explanation/types";
-import type { RecommendationPlanEntry } from "@/domain/recommendation/types";
-import { explanationLexicon, recommendationStrings } from "@/lib/strings";
+import type { RecommendationScreenWork } from "./recommendation-plan-worker-protocol";
+import type { TasteExplanationSentence } from "@/domain/explanation/types";
+import { recommendationStrings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
 type RecommendationShelfCardProps = Readonly<{
   busy: boolean;
-  entry: RecommendationPlanEntry;
-  explanation?: TasteRecommendationExplanation;
+  leadReason?: TasteExplanationSentence;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
-  work: Work;
+  work: RecommendationScreenWork;
   coverUrl?: string | null;
   itemCaption?: string;
   priority?: boolean;
@@ -64,8 +61,7 @@ export function rankingShelfCardId(workId: string) {
 export function RecommendationShelfCard({
   busy,
   coverUrl,
-  entry,
-  explanation: suppliedExplanation,
+  leadReason: leadSentence,
   expanded = false,
   itemCaption,
   metadata,
@@ -84,15 +80,6 @@ export function RecommendationShelfCard({
   variant,
   work,
 }: RecommendationShelfCardProps) {
-  const explanation =
-    suppliedExplanation ??
-    generateTasteExplanation({
-      contributions: entry.contributions,
-      confidenceLevel: entry.confidenceLevel,
-      lexicon: explanationLexicon,
-      resolveTitle,
-    });
-  const leadSentence = explanation.positiveReasons[0];
   const leadReason = leadSentence?.text ?? recommendationStrings.reasonUnavailable;
   const anchorTitle =
     leadSentence?.source === "similarity"

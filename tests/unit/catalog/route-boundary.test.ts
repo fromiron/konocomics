@@ -1,12 +1,16 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
 import catalogJson from "@/data/generated/catalog-v1.json";
 import catalogIdentityJson from "@/data/generated/catalog-identity-v1.json";
 import landingJson from "@/data/generated/landing-v1.json";
+import contextJson from "@/data/generated/recommendation-context-v1.json";
 import { parseExternalWorkId } from "@/domain/catalog/external-work";
+import { catalogV1Schema } from "@/domain/catalog/schema";
+import { recommendationContextSchema } from "@/domain/recommendation/context-schema";
 import { landingProjectionSchema } from "@/features/landing/landing-types";
 import { parseCurrentCatalogIdentity } from "@/infrastructure/db";
 import {
@@ -201,7 +205,15 @@ const contracts = [
       expect(landingProjectionSchema.parse(landingJson).catalogVersion).toBe(
         catalogJson.catalogVersion,
       );
-      expect(source("src/routes/recommendations.tsx")).toMatch(/<StaticAssetCatalogProvider[\s>]/u);
+      for (const route of ["src/routes/recommendations.tsx", "src/routes/works/$workId.tsx"]) {
+        expect(source(route)).not.toMatch(
+          /BundledCatalogProvider|StaticAssetCatalogProvider|useCatalogIdentity/u,
+        );
+      }
+      expect(source("src/features/recommendations/recommendation-plan.worker.ts")).toContain(
+        "loadCompleteCatalog",
+      );
+      expect(source("src/routes/works/$workId.tsx")).toContain("loadWorkDetail");
       expect(source("src/routes/__root.tsx")).not.toContain(
         "@/data/generated/catalog-identity-v1.json",
       );
@@ -209,6 +221,16 @@ const contracts = [
       expect(source("src/features/taste/taste-flow.tsx")).not.toContain("buildRecommendationPlan");
       expect(source("src/features/taste/taste-flow.tsx")).not.toContain(
         "recommendation-context-v1.json",
+      );
+    },
+  },
+  {
+    // The browser reads these bundled files without parsing them again (05 §2).
+    name: "keeps schema parsing a no-op for the bundled Catalog and context",
+    verify: () => {
+      expect(isDeepStrictEqual(catalogV1Schema.parse(catalogJson), catalogJson)).toBe(true);
+      expect(isDeepStrictEqual(recommendationContextSchema.parse(contextJson), contextJson)).toBe(
+        true,
       );
     },
   },

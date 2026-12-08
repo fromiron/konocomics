@@ -16,7 +16,7 @@
 | Validation | Zod v4 | Catalog·API 응답·Import 전 경계 검증 |
 | Local DB | Dexie + dexie-react-hooks | IndexedDB + `useLiveQuery` 반응성 |
 | Local Search | Fuse.js | Catalog 검색(온보딩·Library) |
-| Catalog Build | Node 24 `node:sqlite` + tsx + Zod | tracked SQLite→zod→정적 JSON 파이프라인 |
+| Catalog Build | Node 26 `node:sqlite` + tsx + Zod | tracked SQLite→zod→정적 JSON 파이프라인 |
 | Catalog Cutover Proof | `node:sqlite` + csv-parse | OS 임시 CSV projection/shadow의 일회성 이관 parity gate. `09` 참조 |
 | Test | Vitest / Testing Library / Playwright | `07` 참조 |
 | Hosting | Vercel Git Integration + TanStack Start Nitro output | `main` Production + 브랜치·PR별 Preview 배포 |
@@ -47,24 +47,21 @@ Rakuten 계약 검토일(2026-08-14): [Rakuten Books Book Search API 2017-04-04]
 [빌드 타임 - 제품]                       [런타임 - 브라우저]
 data/source/catalog.sqlite (S6 권한 원천) root: 소형 runtime manifest; 전체 identity는 소비자별 지연 로드
    │  scripts/normalize-works.ts             ├→ landing: 소형 showcase projection
-   │  scripts/validate-catalog.ts            ├→ route-scoped bundled Catalog: 온보딩·Library·Catalog 상세; DNA는 개인 작품 정적 묶음
-   │  scripts/build-catalog.ts               └→ /recommendations: 같은 탭의 검증 완료 bundled Catalog 재사용,
-   │  scripts/build-catalog.ts                  없으면 versioned public Catalog + recommendation
-   │  scripts/build-catalog.ts                  context를 병렬 fetch
-   ▼                                            strict zod+exact identity 확인 뒤
-data/generated/catalog-v1.json                  module Worker에 catalog+context를 mount당 1회 전달
-   ├→ src/data/generated/catalog-v1.json        이후 입력: Dexie 스냅샷(프로필·기록)+adjustments+policies
-   ├→ public/catalog/catalog-v1.<version>.json  Recommendation Engine (같은 순수 함수)
+   │  scripts/validate-catalog.ts            ├→ 온보딩·Library: route별 Catalog 번들
+   │  scripts/build-catalog.ts               ├→ DNA·개인화: 사용자 기록에 해당하는 작품
+   ▼                                         ├→ 작품 상세: build 때 생성한 작품별 데이터
+data/generated/catalog-v1.json               └→ 추천 Worker: manifest의 전체 추천 트리 검증·조회
+   ├→ src/data/generated/catalog-v1.json        입력: 기록·보정·정책과 현재 화면 조건
+   ├→ public/catalog/catalog-v1.<version>.json  Worker 메모리: 전체 Catalog·context·정렬된 plan
    └→ public/catalog/recommendation-context-v1.<version>.json
-   (Catalog 세 artifact는 byte-identical)       출력: RankedRecommendation[] (contributions 포함)
-                                                ▼
+   (Catalog 세 artifact는 byte-identical)       화면 응답: 표시 작품·추천 근거·대표 ISBN·집계
    ├→ src/data/generated/catalog-identity-v1.json
    └→ src/data/generated/landing-v1.json
    └→ data/generated/recommendation-profile-{catalog,context}-v1.json
       (recommendationEligible 작품만의 공동 digest; G1/G2 회귀 입력)
                                          Dexie (IndexedDB)
                                            userWorks / externalWorks / profile /
-                                           onboardingDraft / recommendationCache / meta
+                                           onboardingDraft / providerCache / recommendationCache(빈 store) / meta
 
 [빌드 타임 - cutover proof/legacy 호환, ongoing 제품 build 입력 아님]
 고정 parent Git CSV snapshot → OS 임시 shadow → S0~S5 cutoff parity → 폐기
@@ -109,7 +106,7 @@ deterministic Markdown 집계 리포트(stdout 또는 reports/local/)
 | ProviderListing | Rakuten API | 필드 축소·URL 재작성·브라우저 workId 결합·normalized ISBN in-flight 합류 | Start server route + infrastructure/rakuten | Dexie providerCache (가격·재고 24h / 기타 90일) |
 | 사용자 프로필·기록 | 사용자 입력 | UI 이벤트→도메인 타입 | features 계층 | Dexie (영구) |
 | External 작품 | Rakuten 축소 DTO | ISBN 대조→v1 canonical key/hash identity→원자적 insert/readback | domain/catalog + infrastructure/db | Dexie externalWorks |
-| 추천 결과 | 엔진 계산 | catalog×프로필→순위+기여도 | domain/recommendation (순수) | Dexie recommendationCache (입력 해시 키) |
+| 추천 결과 | 엔진 계산 | catalog×프로필→순위+기여도 | domain/recommendation (순수) | 탭의 Worker 메모리 (현재 입력의 전체 plan) |
 | 설명 문장 | 추천 contributions | 기여도→템플릿 문장 | domain/explanation (순수) | 저장 안 함(파생) |
 | G2 결과 | 가명 ID+로컬 profile+설문 응답 | holdout·A/B·strict result 검증 | domain G2 모듈(순수)+로컬 하니스 | 브라우저 JSON 다운로드만 |
 | G2 집계 | G2 result+동결 catalog/context | 결과 전 항목 재계산→지표·verdict | domain G2 모듈(순수)+scripts I/O | stdout 또는 gitignore된 로컬 리포트 |
@@ -117,6 +114,8 @@ deterministic Markdown 집계 리포트(stdout 또는 reports/local/)
 90일은 `02`의 기타 metadata 3개월을 시간 주입으로 결정론적으로 검사하기 위한 v1 고정값이다. 가격·재고가 만료되면 화면에서 숨긴다. metadata 만료는 사용자 액션/화면 진입에서 단 한 번의 갱신을 시도하는 경계이며, 실패하면 `03` 계약대로 기존 `itemUrl`만 stale purchase fallback으로 유지하고 만료된 소개·이미지·리뷰는 표시하지 않는다.
 
 2026-09-11 상세 보완: `source_book_metadata`는 Work·ISBN이 일치하는 Volume의 선택적 `metadata`로만 생성하며 출처 URL·수집 시각을 포함한다. 화면에서 최신 API의 각 유효 항목을 우선하고 결측만 수집 서지로 보완한다. API 캐시에는 선택적 `publisherName`·`salesDate`를 추가해 원본을 유지하며 기존 레코드도 읽는다. 해당 필드가 없는 이전 캐시는 상세 진입 때 한 번 갱신한다. TTL·Dexie 버전·Export v1·두 server route·추천 산식은 변경하지 않는다. 수집 소개는 선택 출처를 표시하고 상업 정보나 팩터 근거를 만들지 않는다.
+
+2026-12-08 로딩·계산 성능: 번들에 import하는 `catalog-v1.json`·`recommendation-context-v1.json`은 외부 입력이 아니라 빌드 산출물이다. 빌드(`vite.config.ts`)가 zod schema로 검증하고 `tests/unit/catalog/route-boundary.test.ts`가 parse 결과와 원본의 동일성을 고정하므로 브라우저에서 다시 parse하지 않는다. 네트워크로 받는 정적 JSON·node 묶음과 저장소·Import 경계의 zod 검증은 유지한다. 추천 점수 계산은 작품을 tag bit mask·축 배열로 한 번 컴파일해 비교하며 산식·합산 순서·결과는 바꾸지 않는다.
 
 ### 2.1 Catalog 빌드 파이프라인 상세 (normalize-works)
 
@@ -247,7 +246,7 @@ pnpm --silent g2:aggregate
 - 성공 0, data/runtime error 1, usage error 2다. stdout은 deterministic Markdown만, 진단은 stderr만 사용한다. output 파일은 모든 input과 다른 private sibling temp에 완성한 뒤 atomic rename하며 실패 시 기존 output을 보존한다.
 - 집계는 valid human만 GO 분자·분모에 포함한다. 정확히 10개의 고유하고 완전한 human result가 아니면 human verdict는 `INCOMPLETE`다. `syntheticPilot`은 실제 browser→download→CLI round-trip 진단에만 포함하고 human metric이나 GO/REVISE에 넣지 않는다.
 
-## 6. 영속성 (Dexie 스키마 v1 → v2)
+## 6. 영속성 (Dexie 스키마 v1 → v3)
 
 ```ts
 db.version(1).stores({
@@ -268,6 +267,7 @@ db.version(2).stores({
 
 - 2026-10-09 #60 독서 상태 분리(`02` §5.2): `userWorks`·`externalWorks.record`·Export v1·URL은 `reading`을 그대로 보존한다. store/index 변경이 아니므로 Dexie와 Export schemaVersion은 바꾸지 않는다. 이미 completed로 기록한 행은 자동 재분류하지 않는다. 온보딩 positive entry의 optional readingState는 과거 초안 복원에서만 미지정을 허용하고 완료 전에 명시적으로 확인한다.
 - v2는 provider cache의 단일 `expiresAt`을 가격·재고 24시간과 기타 metadata 90일로 분리한다. 기존 v1 provider row는 새 strict schema에서 cache miss로 취급하며 프로필·기록·추천 cache를 변경하지 않는다.
+- v3는 v2의 일곱 store와 index를 유지한다. 최초 업그레이드 트랜잭션에서 과거 파생 결과인 `recommendationCache`만 비운다. 이후 추천 결과는 IndexedDB에 쓰지 않는다. 사용자 데이터·provider cache와 Export v1 형식은 유지한다.
 - external identity 결정은 store/index 변경이 아니므로 v2에 새 store나 index를 추가하지 않는다. `externalWorks` read/write 경계는 exact supported ID, canonical `normalizedKey`, ID/digest 일치, `record.workId === id`, distinct valid ISBN identity를 모두 검증한다. ISBN-10은 `isbnIdentityKey`로 동등한 ISBN-13에 canonicalize하고 10/13 표현 중복을 거부한다. `userWorks`는 exact `external`과 모든 `ext:` ID를 거부한다.
 - Library의 Catalog/external 추가는 각각 단일 transaction의 insert-only + authoritative readback이다. stale tab이 기존 의미 있는 record를 기본 `planned`로 덮지 않는다. 같은 external ID/key가 이미 있으면 기존 서지·사용자 record를 보존하고 incoming ISBN만 distinct union으로 합친 뒤 existing 결과를 반환하며, same-ID/different-key는 전체 write를 거부하고 suffix를 만들지 않는다. 결과를 확정할 수 없는 primary insert는 memory mirror에 재실행하지 않고 `preserved-unknown`을 반환한다.
 - external 상태·감상 편집은 `saveExternalUserRecord(id, expectedNormalizedKey, record)`의 update-only transaction을 사용한다. caller는 화면이 읽은 immutable key를 함께 보내고 transaction은 최신 row를 다시 읽어 exact ID/key와 nested `record.workId`를 확인한 뒤 nested user record만 교체하므로, stale UI snapshot이 최신 title·creators·cover·canonical ISBN union을 덮을 수 없다. 대상 row가 없거나 손상되었거나 pre-read 이후 key가 달라지면 insert·repair·re-key 없이 거부한다. primary mutation/readback이 불확실한 실패는 stale mirror에 재실행하지 않는다.
@@ -283,8 +283,9 @@ db.version(2).stores({
 - `firstRun` 완료는 신규 `userWorks` insert-only + `profile.onboardingCompletedAt` 최초 기록 + draft 삭제를 한 트랜잭션으로 수행한다. 이미 완료 marker가 있거나 workId가 충돌하면 stale tab으로 간주해 전체를 거부한다. `add` 완료는 신규 workId의 insert-only 추가 + draft 삭제만 한 트랜잭션으로 수행하고 기존 `userWorks`와 최초 `onboardingCompletedAt`을 byte-equivalent로 보존한다. add workId 충돌도 트랜잭션 전체를 롤백한다.
 - 추가 모드의 일반 닫기는 draft를 보존한다. 명시적 폐기만 draft 단일 행을 삭제한다. 성공한 추가는 새 anchor가 `inputHash`를 바꾸지만 reveal marker와 최초 완료 시각은 바꾸지 않는다.
 - 호환 프로필 resolver는 현재 bundled Catalog 중 `recommendationEligible`인 서로 다른 favorite/liked record 수만 센다. `libraryOnly` 기록은 보존·표시하지만 프로필·DNA·입력 hash의 record payload·추천에는 쓰지 않는다. 전체 `catalogVersion` 변경은 추천 캐시를 한 번 무효화한다. 5개 이상이면 `profile.onboardingCompletedAt` 유무와 무관하게 usable profile, 5개 미만+marker 존재면 `add` recovery, 5개 미만+marker `null`이면 `firstRun`이다. recovery path는 first-run 트랜잭션을 다시 호출하지 않고 insert-only 추가만 허용한다.
-- recommendation cache의 `plan`은 점수 재계산 없는 백필을 위해 전체 정렬 후보를 보존한다. 각 항목은 공개 추천 결과(contributions 포함)와 `isDiscovery / majorThemeKey / seriesGroupId` 제약 metadata를 가지며 렌더링된 설명 문장은 저장하지 않는다. 최초 10개와 이후 백필은 같은 plan에서만 고른다.
-- `/recommendations`의 cache miss 계산은 browser module Worker에서 같은 순수 추천 함수를 호출한다. 화면 mount의 첫 요청만 검증 완료 `catalog + context`를 보내고 이후 요청은 `records + adjustments + policies`만 보낸다. 응답은 request ID로 대응하고 Worker crash·message 실패 시 pending 요청을 모두 실패 처리한 뒤 다음 요청에서 새 Worker를 만든다. Worker API가 없는 테스트 환경은 같은 함수를 동적 import해 결정론을 유지한다.
+- 추천 Worker는 manifest로 Catalog와 context를 직접 읽고 검증한다. 전체 후보의 정렬·기여도와 다양성 제약 metadata를 Worker 메모리에 보관한다. 같은 입력의 장르·무드·미리보기·피드백 백필은 기존 plan에서 고른다.
+- 화면에는 표시 대상 수십 작품과 그 설명·표지 입력·현재 범위의 집계만 반환한다. 전체 plan과 Catalog를 메인 스레드에 복제하거나 IndexedDB에 저장하지 않는다. 같은 탭의 재진입은 Worker를 재사용하며 reload·Import·전체 삭제 뒤에는 현재 입력에서 다시 계산한다.
+- 응답을 요청 ID에 결속한다. 늦은 이전 응답은 현재 화면을 바꾸지 않는다. Worker 중단·메시지 실패는 대기 중 요청을 종료하고 새 요청에서 Worker를 재생성한다. Worker를 사용할 수 없는 환경에서는 추천 오류와 재시도 경로를 제공한다.
 - `inputHash` = `hash(engineVersion + catalogVersion + 정렬된 anchor·reaction + 부정 항목·disposition·이유 + adjustments + policies + 제외 workId 목록)`. 추천 재계산 판정의 단일 기준(`03` §5)이다. `updatedAt`·진행률·자유 positive text·추천 산식에 영향을 주지 않는 planned-only record는 hash에서 제외한다.
 - 추천 카드 피드백은 record 쓰기와 authoritative readback이 성공한 뒤에만 화면에 반영한다. `読んだ`는 completed + 선택 reaction(스킵 시 없음), `興味なし`는 hidden만 저장하고 기존 감상·진도를 보존하며 reaction·negativeReasons를 만들지 않는다(2026-10-09 #67; 2026-11-11부터 후속 시트 없이 「元に戻す」 Snackbar, `03` §5). 현재 세션은 기존 plan으로 백필하고 기존 계산 hash를 유지해 입력 변경 상태를 정직하게 표시하며, 재진입이나 명시적 更新에서 새 `inputHash`의 유효한 전체 plan cache를 재사용하고 cache miss일 때만 계산한다.
 - 마이그레이션: Dexie version() 체인 사용. 파괴적 변경 시 meta.schemaVersion 확인 후 변환.
@@ -360,9 +361,10 @@ recommendation_already_read / provider_clicked / data_exported
 
 ## 2026-10-01 Catalog 증가 대응과 DNA 초기 로딩
 
-사용자 승인 개선: `/taste`의 DNA 표시는 전체 후보 추천과 분리한다. 루트는 작은 runtime manifest만 정적으로 import하고 전체 work ID identity는 필요한 소비자에서 지연 로드한다. 라우트 가드는 사용자 기록의 현재 작품 적격성을 부분 조회해 판정하며, 조회 실패를 프로필 없음으로 해석하지 않는다. 현재 기록 중 이미 확인된 적격 favorite/liked 5작품이 있으면 새 피드백 작품을 조회하는 동안 기존 화면과 대화상자를 유지한다. 이전 판정으로 삭제된 기록을 계속 유효하다고 간주하지 않는다.
+사용자 승인 개선: `/taste`의 DNA 표시는 전체 후보 추천과 분리한다. 루트는 작은 runtime manifest만 정적으로 import하고 전체 work ID identity는 필요한 소비자에서 지연 로드한다. 랜딩·공유·추천 라우트의 가드는 현재 favorite/liked 기록 중 5개가 적격인지 ID 전용 정적 색인으로 확인한다. 조회 실패는 프로필 없음과 구분한다. 현재 기록 중 이미 확인된 적격 favorite/liked 5작품이 있으면 새 피드백 작품을 조회하는 동안 기존 화면과 대화상자를 유지한다. 이전 판정으로 삭제된 기록을 계속 유효하다고 간주하지 않는다.
 
 - 앱 빌드 시 SQLite에서 생성된 canonical Catalog/context를 입력으로 ID의 SHA-256 prefix로 정적 Catalog 묶음을 만든다. 개인 조회 leaf는 UTF-8 64KiB 이하(단일 작품이 이를 넘으면 빌드 실패), directory는 최대 16개 자식이다. 내용 SHA-256을 주소로 사용하고 버전별 작은 manifest가 하나의 완전한 트리를 고정한다. 전체 추천용 트리는 같은 원본을 최대 512KiB leaf로 묶어 요청 수를 줄이며 Worker에서만 읽는다. 작품 추가는 각 트리의 관련 leaf와 상위 directory만 갱신한다. 공통 JS에 전체 ID 목록을 포함하지 않는다. manifest는 Vite 가상 모듈이며 묶음은 앱 빌드 output이다. 기존 Catalog authoring 발행·복구 artifact 집합을 변경하지 않는다.
+- 작품 상세의 기본 데이터는 빌드 때 작품 ID별로 생성하며 SSR·브라우저 탐색이 같은 버전의 데이터를 읽는다. 대상 Work·대표 판본·서지와 같은 작가·가까운 작품·대조 작품의 카드 필드를 포함한다. 개인화 점수에는 해당 독자의 앵커·이유가 있는 기록만 추가 조회한다. 대조 후보의 앞부분이 개인 제외로 부족할 때만 그 작품의 후속 후보 목록에서 필요한 카드를 채운다.
 - DNA 입력은 사용자 기록에 있는 작품의 원래 Work·대표 판본을 보존한 부분 조회다. 추천 엔진의 입력은 전체 트리를 완전히 읽은 Catalog와 context이며 부분 조회로 전체 추천을 수행하지 않는다. 산식·전체 적격 후보·동률·다양성·contributions 계약은 유지한다.
 - Worker가 자산 fetch·검증·전체 추천을 수행한다. DNA는 이를 기다리지 않고 표시한다. 기준/현재 입력이 같으면 계산을 재사용하며 새 입력은 오래된 작업을 취소 또는 폐기한다. UI로는 필요한 추천 결과·작품 정보만 반환한다.
 - HTTP 캐시와 별도 Cache Storage는 내용 주소로 검증된 정적 자산만 보존한다. 사용자 seven-store Export/Import에 섞지 않는다. 캐시 실패는 온라인 요청을 막지 않으며 손상 캐시는 제거하고 재요청한다. 누락/버전 혼합을 빈 추천으로 바꾸지 않는다.

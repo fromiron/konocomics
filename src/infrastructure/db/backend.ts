@@ -6,11 +6,11 @@ import type {
   UserWorkRecord,
 } from "@/domain/profile/types";
 
-import type { ExternalWorkRecord, ProviderCacheRecord, RecommendationCacheRecord } from "./records";
+import type { ExternalWorkRecord, ProviderCacheRecord } from "./records";
 import type {
   DataMutationReadback,
   RawUserDataSnapshot,
-  RuntimeMetaV2,
+  RuntimeMeta,
   UserDataSnapshot,
 } from "./export-v1";
 
@@ -100,16 +100,14 @@ export interface PersistenceBackend {
   setProfileAdjustments(adjustments: ProfileAdjustments): Promise<void>;
   getRecommendationPolicies(): Promise<unknown | null>;
   setRecommendationPolicies(policies: RecommendationPolicies): Promise<void>;
-  getRecommendationCache(inputHash: string): Promise<unknown | null>;
-  setRecommendationCache(record: RecommendationCacheRecord): Promise<void>;
   getProviderCache(isbn: string): Promise<unknown | null>;
   upsertProviderCache(record: ProviderCacheRecord): Promise<unknown>;
   getOnboardingCompletedAt(): Promise<unknown | null>;
   readUserDataSnapshot(): Promise<RawUserDataSnapshot>;
   replaceUserData(
     snapshot: UserDataSnapshot,
-    runtimeMeta: RuntimeMetaV2,
+    runtimeMeta: RuntimeMeta,
   ): Promise<DataMutationReadback>;
-  clearAllData(runtimeMeta: RuntimeMetaV2): Promise<DataMutationReadback>;
+  clearAllData(runtimeMeta: RuntimeMeta): Promise<DataMutationReadback>;
   close(): void;
 }

@@ -4,20 +4,18 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { normalizeIsbn } from "@/domain/catalog/normalize";
-import type { CatalogV1 } from "@/domain/catalog/types";
+import type { RecommendationCoverTarget } from "./recommendation-cover-targets";
+export {
+  createRecommendationCoverTargets,
+  type RecommendationCoverTarget,
+} from "./recommendation-cover-targets";
 import type { ProviderCacheRecord } from "@/infrastructure/db";
 import {
   createProviderCacheRecord,
   inspectProviderCache,
-  rakutenIsbnSchema,
   requestRakutenBook,
   type RakutenBookItem,
 } from "@/infrastructure/rakuten";
-
-export type RecommendationCoverTarget = Readonly<{
-  workId: string;
-  isbn: string;
-}>;
 
 type RecommendationCoverResolution = Readonly<{
   target: RecommendationCoverTarget;
@@ -64,21 +62,6 @@ function exactTargetRecord(record: ProviderCacheRecord, target: RecommendationCo
 function normalizedImageUrl(imageUrl: string | undefined) {
   const normalized = imageUrl?.trim();
   return normalized === undefined || normalized === "" ? null : normalized;
-}
-
-export function createRecommendationCoverTargets(
-  catalog: CatalogV1,
-  orderedWorkIds: readonly string[],
-): RecommendationCoverTarget[] {
-  const volumesById = new Map(catalog.volumes.map((volume) => [volume.id, volume] as const));
-  return orderedWorkIds.flatMap((workId) => {
-    const representativeVolumeId = catalog.representativeVolumeByWorkId[workId];
-    const volume =
-      representativeVolumeId === undefined ? undefined : volumesById.get(representativeVolumeId);
-    if (volume === undefined || volume.workId !== workId) return [];
-    const parsedIsbn = rakutenIsbnSchema.safeParse(normalizeIsbn(volume.isbn));
-    return parsedIsbn.success ? [{ workId, isbn: parsedIsbn.data }] : [];
-  });
 }
 
 export async function resolveRecommendationCover(

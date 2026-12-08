@@ -19,7 +19,7 @@
   <img alt="TypeScript strict" src="https://img.shields.io/badge/TypeScript_strict-0B1018?style=flat-square&logo=typescript&logoColor=DCA55E" />
   <img alt="Tailwind CSS 4" src="https://img.shields.io/badge/Tailwind_CSS_4-0B1018?style=flat-square&logo=tailwindcss&logoColor=DCA55E" />
   <img alt="Local-first IndexedDB" src="https://img.shields.io/badge/Local--first-IndexedDB-0B1018?style=flat-square&labelColor=0B1018&color=1B232D" />
-  <img alt="Node 24" src="https://img.shields.io/badge/Node-24-0B1018?style=flat-square&logo=nodedotjs&logoColor=DCA55E" />
+  <img alt="Node 26" src="https://img.shields.io/badge/Node-26-0B1018?style=flat-square&logo=nodedotjs&logoColor=DCA55E" />
 </p>
 
 <p align="center">
@@ -193,7 +193,7 @@ The generated catalog currently holds **3,309 works**: **2,495 recommendation-el
 
 ## Run locally
 
-Requires **Node.js 24** and **pnpm 10**.
+Requires **Node.js 26** and **pnpm 10**.
 
 ```bash
 pnpm install
@@ -222,7 +222,7 @@ pnpm catalog:validate
 
 수집·판정 작업의 [저장·이관 계약](./docs/catalog-expansion/03-local-authoring-storage.md#다른-환경으로-코드와-작업-db-이전)을 따른다. Git은 실행 코드와 정식 Catalog를 전달하며, 진행 중인 원문·판정·checkpoint가 든 작업 DB는 별도로 전달한다. 공개 저장소에 작업 DB를 추가하지 않는다.
 
-Linux/WSL에서는 Node.js 24, pnpm 10, Python 3.12+와 gcc를 준비한 뒤 저장소 루트에서 실행한다. 시스템 Python이나 SQLite를 교체하지 않고 전용 SQLite 3.53.4 runtime을 설치한다.
+Linux/WSL에서는 Node.js 26, pnpm 10, Python 3.12+와 gcc를 준비한 뒤 저장소 루트에서 실행한다. 시스템 Python이나 SQLite를 교체하지 않고 전용 SQLite 3.53.4 runtime을 설치한다.
 
 ```bash
 git pull --ff-only

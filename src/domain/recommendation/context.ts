@@ -4,7 +4,7 @@ import type {
   RecommendationContext,
   RecommendationWorkMarketSignal,
 } from "./types";
-import { ownRecordValue } from "./math";
+import { compareText, ownRecordValue } from "./math";
 
 export type RecommendationContextIssue = {
   field: string;
@@ -39,20 +39,25 @@ export function validateRecommendationContext(
     });
   }
 
-  for (const work of [...catalog.works]
-    .filter((candidate) => candidate.eligibility.recommendationEligible)
-    .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))) {
-    if (ownRecordValue(context.constraintByWorkId, work.id) === undefined) {
-      issues.push({
-        field: `constraintByWorkId.${work.id}`,
-        message: "Recommendation-eligible works require constraint metadata.",
-      });
-    }
+  // Only failing entries are sorted: issue order stays deterministic and a valid context, the
+  // case every plan hits, costs one pass.
+  const missingMetadataIds = catalog.works.flatMap((work) =>
+    work.eligibility.recommendationEligible &&
+    ownRecordValue(context.constraintByWorkId, work.id) === undefined
+      ? [work.id]
+      : [],
+  );
+  for (const workId of missingMetadataIds.sort(compareText)) {
+    issues.push({
+      field: `constraintByWorkId.${workId}`,
+      message: "Recommendation-eligible works require constraint metadata.",
+    });
   }
 
-  for (const [key, metadata] of Object.entries(context.constraintByWorkId).sort(
-    ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
-  )) {
+  const invalidConstraints = Object.entries(context.constraintByWorkId)
+    .filter(([key, metadata]) => metadata.workId !== key || !isCount(metadata.volumeCount))
+    .sort(([left], [right]) => compareText(left, right));
+  for (const [key, metadata] of invalidConstraints) {
     if (metadata.workId !== key) {
       issues.push({
         field: `constraintByWorkId.${key}.workId`,
@@ -67,9 +72,15 @@ export function validateRecommendationContext(
     }
   }
 
-  for (const [key, signal] of Object.entries(context.marketSnapshot.byWorkId).sort(
-    ([left], [right]) => (left < right ? -1 : left > right ? 1 : 0),
-  )) {
+  const invalidSignals = Object.entries(context.marketSnapshot.byWorkId)
+    .filter(
+      ([key, signal]) =>
+        signal.workId !== key ||
+        (signal.reviewAverage !== undefined && !isRating(signal.reviewAverage)) ||
+        (signal.reviewCount !== undefined && !isCount(signal.reviewCount)),
+    )
+    .sort(([left], [right]) => compareText(left, right));
+  for (const [key, signal] of invalidSignals) {
     if (signal.workId !== key) {
       issues.push({
         field: `marketSnapshot.byWorkId.${key}.workId`,

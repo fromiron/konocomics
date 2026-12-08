@@ -7,19 +7,15 @@ import {
   QuietTextAction,
   RecommendationFeedbackActions,
 } from "@/components/media/state-action-row";
-import type { Work } from "@/domain/catalog/types";
-import { generateTasteExplanation } from "@/domain/explanation/generate";
+import type { RecommendationScreenWork } from "./recommendation-plan-worker-protocol";
 import type { TasteExplanationSentence } from "@/domain/explanation/types";
-import type { TasteRecommendationExplanation } from "@/domain/explanation/types";
-import type { RecommendationPlanEntry } from "@/domain/recommendation/types";
-import { explanationLexicon, recommendationStrings } from "@/lib/strings";
+import { recommendationStrings } from "@/lib/strings";
 
 type RecommendationCardProps = Readonly<{
-  entry: RecommendationPlanEntry;
-  explanation?: TasteRecommendationExplanation;
-  work: Work;
+  leadReason?: TasteExplanationSentence;
+  confidenceLabel: string;
+  work: RecommendationScreenWork;
   volumeCount: number;
-  resolveTitle: (workId: string) => string | undefined;
   planned: boolean;
   busy: boolean;
   priority: boolean;
@@ -52,24 +48,12 @@ function serializeContributionSummary(sentence: TasteExplanationSentence) {
   });
 }
 
-function explanationFor(
-  entry: RecommendationPlanEntry,
-  resolveTitle: (workId: string) => string | undefined,
-) {
-  return generateTasteExplanation({
-    contributions: entry.contributions,
-    confidenceLevel: entry.confidenceLevel,
-    lexicon: explanationLexicon,
-    resolveTitle,
-  });
-}
-
 export function RecommendationCard({
   articleRef,
   busy,
   coverUrl,
-  entry,
-  explanation: suppliedExplanation,
+  confidenceLabel,
+  leadReason,
   onCompleted,
   onCoverVisible,
   onDismissForToday,
@@ -79,13 +63,9 @@ export function RecommendationCard({
   onRemovalIntent,
   planned,
   priority,
-  resolveTitle,
   volumeCount,
   work,
 }: RecommendationCardProps) {
-  const explanation = suppliedExplanation ?? explanationFor(entry, resolveTitle);
-  const leadReason = explanation.positiveReasons[0];
-
   return (
     <StageCard
       actions={
@@ -134,7 +114,7 @@ export function RecommendationCard({
           />
           <ConfidenceLabel
             className="shrink-0"
-            label={explanation.confidence.label}
+            label={confidenceLabel}
             prefix={recommendationStrings.confidenceHeading}
           />
         </>

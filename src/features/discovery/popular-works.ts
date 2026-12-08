@@ -1,43 +1,28 @@
-import { createExternalWorkNormalizedKeyV1 } from "@/domain/catalog/external-work";
 import { isbnIdentityKey, stripVolumeAndEditionTokens } from "@/domain/catalog/normalize";
-import type { CatalogV1 } from "@/domain/catalog/types";
-import type { UserWorkRecord } from "@/domain/profile/types";
-import { catalogWorkForRakutenItem } from "@/features/library/search";
 import type { ExternalWorkRecord } from "@/infrastructure/db";
 import { searchRakutenBooks, type RakutenBookItem } from "@/infrastructure/rakuten";
 
-export function popularWorkKey(item: Pick<RakutenBookItem, "title" | "author">) {
-  return createExternalWorkNormalizedKeyV1(item.title, item.author);
-}
+import { popularWorkKey, type PopularCatalogMatches } from "./popular-catalog";
 
 export function selectPopularWork(
   items: readonly RakutenBookItem[],
-  catalog: CatalogV1,
-  records: readonly UserWorkRecord[],
+  catalog: PopularCatalogMatches,
   externalWorks: readonly ExternalWorkRecord[],
-  excludedWorkIds: readonly string[] = [],
+  answered: readonly string[],
 ): RakutenBookItem | undefined {
-  const excludedIds = new Set([...records.map((record) => record.workId), ...excludedWorkIds]);
   const excludedKeys = new Set(externalWorks.map((work) => work.normalizedKey));
   const excludedIsbns = new Set(
     externalWorks.flatMap((work) => work.isbnSamples.map(isbnIdentityKey)),
   );
-  for (const work of catalog.works) {
-    if (!excludedIds.has(work.id)) continue;
-    for (const title of [work.title, ...work.aliases]) {
-      for (const creator of [...work.creators, work.creators.join("/")]) {
-        if (creator.trim()) excludedKeys.add(popularWorkKey({ title, author: creator }));
-      }
-    }
-  }
-  return items.find((item) => {
-    const match = catalogWorkForRakutenItem(catalog, item);
-    return (
+  const answeredIds = new Set(answered);
+  const recordedIsbns = new Set(catalog.excludedIsbns);
+  return items.find(
+    (item) =>
+      !recordedIsbns.has(item.isbn) &&
+      !answeredIds.has(catalog.matches[item.isbn]?.id ?? item.isbn) &&
       !excludedKeys.has(popularWorkKey(item)) &&
-      !excludedIsbns.has(isbnIdentityKey(item.isbn)) &&
-      (match === undefined || !excludedIds.has(match.id))
-    );
-  });
+      !excludedIsbns.has(isbnIdentityKey(item.isbn)),
+  );
 }
 
 export async function resolvePopularWork(item: RakutenBookItem): Promise<RakutenBookItem> {

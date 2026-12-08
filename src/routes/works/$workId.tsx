@@ -1,8 +1,8 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 
-import { BundledCatalogProvider } from "@/features/catalog/bundled-catalog-provider";
+import { usePersonalCatalog } from "@/features/catalog/personal-catalog-provider";
 import { WorkDetailFlow } from "@/features/work-detail/work-detail-flow";
-import { loadWorkDetailMetadata } from "@/features/work-detail/work-metadata";
+import { loadWorkDetail } from "@/features/work-detail/work-metadata";
 import { emptySearchSchema } from "@/lib/route-search";
 import { coreStrings, workDetailStrings } from "@/lib/strings";
 import { siteOrigin } from "@/lib/site-metadata";
@@ -10,22 +10,29 @@ import { siteOrigin } from "@/lib/site-metadata";
 export const Route = createFileRoute("/works/$workId")({
   validateSearch: (search) => emptySearchSchema.parse(search),
   loader: async ({ params }) => {
-    const metadata = await loadWorkDetailMetadata(params.workId);
-    if (metadata === null) {
+    const detail = await loadWorkDetail(params.workId);
+    if (detail === null) {
       throw notFound();
     }
-    return { workId: params.workId, metadata };
+    return detail;
   },
   head: ({ loaderData, match }) => {
     if (match.status === "notFound" || match._notFound) {
       return { meta: [{ title: `${workDetailStrings.notFound.title} | ${coreStrings.appName}` }] };
     }
-    const metadata = loaderData?.metadata;
-    if (loaderData === undefined || metadata === null || metadata === undefined) {
+    if (loaderData === undefined) {
       return { meta: [{ title: workDetailStrings.metadataTitle }] };
     }
-    const canonicalUrl = new URL("/works/" + encodeURIComponent(loaderData.workId), siteOrigin)
-      .href;
+    const { work } = loaderData;
+    const metadata = {
+      title: workDetailStrings.workMetadataTitle(work.title),
+      description: workDetailStrings.workMetadataDescription(
+        work.title,
+        work.creators,
+        work.publisher ?? "",
+      ),
+    };
+    const canonicalUrl = new URL("/works/" + encodeURIComponent(work.id), siteOrigin).href;
     return {
       links: [{ rel: "canonical", href: canonicalUrl }],
       meta: [
@@ -60,11 +67,7 @@ function WorkDetailNotFound() {
 }
 
 function WorkDetailPage() {
-  const { workId } = Route.useLoaderData();
-
-  return (
-    <BundledCatalogProvider>
-      <WorkDetailFlow workId={workId} />
-    </BundledCatalogProvider>
-  );
+  const detail = Route.useLoaderData();
+  const { selection, error } = usePersonalCatalog();
+  return <WorkDetailFlow detail={detail} personal={selection} personalError={error} />;
 }

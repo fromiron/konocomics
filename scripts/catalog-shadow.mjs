@@ -37,7 +37,7 @@ import {
 } from "./catalog/fact-resolution.ts";
 import { loadCatalogSource } from "./catalog/load-source.ts";
 import {
-  assertNode24,
+  assertNode26,
   CATALOG_CUTOVER_SOURCE_COMMIT,
   CATALOG_OPAQUE_PATHS,
   CATALOG_TABLES,
@@ -177,7 +177,7 @@ function engineManifest(repoRoot) {
 }
 
 export {
-  assertNode24,
+  assertNode26,
   lexicalTupleDigest,
   parseLexicalCsv,
   serializeCsv,
@@ -1478,7 +1478,7 @@ function runCatalogShadowFromCsv(canonicalRoot, sourceRoot) {
 }
 
 export function runCatalogShadow(repoRoot = process.cwd()) {
-  assertNode24();
+  assertNode26();
   const canonicalRoot = resolve(repoRoot);
   const temporaryRoot = mkdtempSync(join(tmpdir(), "konocomics-cutover-source-"));
   const sourceRoot = join(temporaryRoot, "data/source");

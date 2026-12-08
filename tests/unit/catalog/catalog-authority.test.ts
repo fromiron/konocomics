@@ -66,6 +66,39 @@ describe("SQLite Catalog authority", () => {
     }
   }, 360_000);
 
+  it("checks canonical source lines for quoted cells and rejects records a CSV projection would skip", () => {
+    const root = mkdtempSync(join(tmpdir(), "konocomics-authority-source-lines-"));
+    const database = new DatabaseSync(join(root, CATALOG_DATABASE_FILE));
+    try {
+      database.exec(readFileSync(CATALOG_AUTHORITY_SCHEMA_PATH, "utf8"));
+      const insertAlias = database.prepare("INSERT INTO source_aliases VALUES (?, ?, ?, ?)");
+      insertAlias.run(1, 5, "work", '題,"訳"\r\n次\n段');
+      insertAlias.run(2, 6, "work", "");
+
+      const aliases = readCatalogAuthority(root).find((table) => table.path === "aliases.csv")!;
+      const projected = parseLexicalCsv(aliases.path, serializeCsv(aliases), aliases.headers);
+      expect(aliases.rows.map((row) => row.sourceLine)).toEqual(
+        projected.rows.map((row) => row.sourceLine),
+      );
+
+      database.exec("UPDATE source_aliases SET sourceLine = 7 WHERE sourceOrdinal = 2");
+      expect(() => readCatalogAuthority(root)).toThrow(
+        "aliases.csv: sourceLine is not the canonical CSV projection line",
+      );
+
+      database.exec(`
+        UPDATE source_aliases SET sourceLine = 6 WHERE sourceOrdinal = 2;
+        INSERT INTO source_recommendation_config VALUES (1, 2, '');
+      `);
+      expect(() => readCatalogAuthority(root)).toThrow(
+        "recommendation-config.csv: sourceLine is not the canonical CSV projection line",
+      );
+    } finally {
+      database.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("migrates a v1 authoring projection to v2 and preserves metadata on the next ordinary edit", () => {
     const root = mkdtempSync(join(tmpdir(), "konocomics-authority-book-metadata-"));
     const legacy = join(root, "legacy/data/source");

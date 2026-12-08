@@ -34,6 +34,7 @@ import {
   type ImportPreviewV1,
 } from "@/infrastructure/db";
 import { resetMoodSession } from "@/features/recommendations/mood-session";
+import { resetSessionPlan } from "@/features/recommendations/session-plan";
 import { libraryStrings, settingsStrings } from "@/lib/strings";
 import { loadCatalogSelection } from "@/features/catalog/catalog-assets";
 import { runtimeManifest } from "@/features/catalog/runtime-manifest";
@@ -228,6 +229,7 @@ export function DataSettings({
         return;
       }
       resetMoodSession();
+      resetSessionPlan();
       setDialog(null);
       setPreview(null);
       if (fileInputRef.current !== null) fileInputRef.current.value = "";
@@ -261,6 +263,7 @@ export function DataSettings({
         return;
       }
       resetMoodSession();
+      resetSessionPlan();
       setDialog(null);
       setPreview(null);
       setDeleteConfirmation("");

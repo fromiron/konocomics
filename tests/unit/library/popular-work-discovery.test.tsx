@@ -12,7 +12,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import catalogJson from "@/data/generated/catalog-v1.json";
 import { catalogV1Schema } from "@/domain/catalog/schema";
-import { CatalogProvider } from "@/features/catalog/catalog-provider";
+import {
+  lookupPopularCatalog,
+  type PopularBookIdentity,
+} from "@/features/discovery/popular-catalog";
 import { PopularWorkDiscovery } from "@/features/discovery/popular-work-discovery";
 import { selectPopularWork } from "@/features/discovery/popular-works";
 import { createPersistence, PersistenceProvider } from "@/infrastructure/db";
@@ -41,17 +44,18 @@ const item: Rakuten.RakutenBookItem = {
   reviewCount: 10,
 };
 
+const lookup = async (items: readonly PopularBookIdentity[], ids: readonly string[]) =>
+  lookupPopularCatalog(catalog, items, ids);
+
 async function mount(embedded = false, expectBanner = true) {
   const persistence = createPersistence({
     primaryFactory: async () => new MemoryPersistenceBackend(),
   });
   const root = createRootRoute({
     component: () => (
-      <CatalogProvider catalog={catalog}>
-        <PersistenceProvider persistence={persistence}>
-          <PopularWorkDiscovery embedded={embedded} />
-        </PersistenceProvider>
-      </CatalogProvider>
+      <PersistenceProvider persistence={persistence}>
+        <PopularWorkDiscovery embedded={embedded} lookup={lookup} />
+      </PersistenceProvider>
     ),
   });
   const router = createRouter({
@@ -189,14 +193,11 @@ describe("popular work discovery", () => {
 
   it("excludes saved series across volumes without sorting the sales list by taste", () => {
     const next = { ...item, isbn: "9784101010014", title: "次の漫画 1" };
-    expect(selectPopularWork([item, next], catalog, [], [])).toBe(item);
-    expect(
-      selectPopularWork(
-        [{ ...item, title: `${work.title} 80`, isbn: "9784091380135" }, next],
-        catalog,
-        [{ workId: work.id, readingState: "hidden", updatedAt: "2026-09-11T00:00:00Z" }],
-        [],
-      ),
-    ).toBe(next);
+    const otherEdition = { ...item, title: `${work.title} 80`, isbn: "9784091380135" };
+    const items = [item, otherEdition, next];
+    expect(selectPopularWork(items, lookupPopularCatalog(catalog, items, []), [], [])).toBe(item);
+    expect(selectPopularWork(items, lookupPopularCatalog(catalog, items, [work.id]), [], [])).toBe(
+      next,
+    );
   });
 });

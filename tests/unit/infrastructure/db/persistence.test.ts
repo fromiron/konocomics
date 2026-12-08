@@ -37,14 +37,10 @@ import {
   exportFilenameV1,
   serializeExportFileV1,
   type DataMutationReadback,
-  type RuntimeMetaV2,
+  type RuntimeMeta,
   type UserDataSnapshot,
 } from "@/infrastructure/db/export-v1";
-import type {
-  ExternalWorkRecord,
-  ProviderCacheRecord,
-  RecommendationCacheRecord,
-} from "@/infrastructure/db/records";
+import type { ExternalWorkRecord, ProviderCacheRecord } from "@/infrastructure/db/records";
 import {
   ExternalWorkCorruptRecordError,
   ExternalWorkIdentityConflictError,
@@ -90,38 +86,6 @@ function createExternalRecord(overrides: Partial<ExternalWorkRecord> = {}): Exte
       updatedAt: DRAFT_TIME,
     },
     ...overrides,
-  };
-}
-
-function createCacheRecord(inputHash = INPUT_HASH): RecommendationCacheRecord {
-  return {
-    schemaVersion: 1,
-    engineVersion: "taste-v1",
-    inputHash,
-    plan: [
-      {
-        workId: "recommended-work",
-        tasteScore: 0.86,
-        confidence: 0.78,
-        confidenceLevel: "high",
-        bestAnchorId: "anchor-work",
-        contributions: [
-          {
-            source: "similarity",
-            group: "theme",
-            factorId: "adventure",
-            value: 0.24,
-            anchorWorkIds: ["anchor-work"],
-            explainable: true,
-          },
-        ],
-        penaltiesApplied: [],
-        isDiscovery: false,
-        majorThemeKey: "adventure",
-        seriesGroupId: "recommended-work",
-      },
-    ],
-    computedAt: COMPLETED_TIME,
   };
 }
 
@@ -226,8 +190,6 @@ class ControllableBackend implements PersistenceBackend {
   failExternalWorkInsert = false;
   failExternalWorkWrite = false;
   failExternalWorkRemoval = false;
-  failCacheRead = false;
-  failCacheWrite = false;
   failProviderCacheRead = false;
   failProviderCacheWrite = false;
   failSnapshotRead = false;
@@ -533,20 +495,6 @@ class ControllableBackend implements PersistenceBackend {
     this.recommendationPolicies = structuredClone(policies);
   }
 
-  async getRecommendationCache(inputHash: string): Promise<unknown | null> {
-    if (this.failCacheRead) {
-      throw new Error("IndexedDB recommendation cache read failed");
-    }
-    return structuredClone(this.recommendationCache.get(inputHash) ?? null);
-  }
-
-  async setRecommendationCache(record: RecommendationCacheRecord): Promise<void> {
-    if (this.failCacheWrite) {
-      throw new Error("IndexedDB recommendation cache write failed");
-    }
-    this.recommendationCache.set(record.inputHash, structuredClone(record));
-  }
-
   async getProviderCache(isbn: string): Promise<unknown | null> {
     if (this.failProviderCacheRead) {
       throw new Error("IndexedDB provider cache read failed");
@@ -589,7 +537,7 @@ class ControllableBackend implements PersistenceBackend {
 
   async replaceUserData(
     snapshot: UserDataSnapshot,
-    runtimeMeta: RuntimeMetaV2,
+    runtimeMeta: RuntimeMeta,
   ): Promise<DataMutationReadback> {
     if (this.failReplace) {
       throw new Error("IndexedDB replacement failed");
@@ -615,7 +563,7 @@ class ControllableBackend implements PersistenceBackend {
     };
   }
 
-  async clearAllData(runtimeMeta: RuntimeMetaV2): Promise<DataMutationReadback> {
+  async clearAllData(runtimeMeta: RuntimeMeta): Promise<DataMutationReadback> {
     if (this.failClear) {
       throw new Error("IndexedDB deletion failed");
     }
@@ -722,14 +670,14 @@ describe("persistence schema", () => {
       providerCache: "isbn, expiresAt",
       meta: "key",
     });
-    expect(DATABASE_SCHEMA_VERSION).toBe(2);
+    expect(DATABASE_SCHEMA_VERSION).toBe(3);
     expect(DATABASE_SCHEMA_V2).toEqual({
       ...DATABASE_SCHEMA_V1,
       providerCache: "isbn",
     });
 
     const database = new KonocomicsDatabase("schema-contract-test");
-    expect(database.verno).toBe(2);
+    expect(database.verno).toBe(3);
     expect(database.providerCache.schema.primKey.name).toBe("isbn");
     expect(database.providerCache.schema.indexes).toEqual([]);
     database.close();
@@ -876,7 +824,7 @@ describe("Slice 10 data-sovereignty persistence", () => {
     const backend = new ControllableBackend();
     backend.userWorks = [{ workId: "old", readingState: "planned", updatedAt: DRAFT_TIME }];
     backend.externalWorks = [createExternalRecord()];
-    backend.recommendationCache.set(INPUT_HASH, createCacheRecord());
+    backend.recommendationCache.set(INPUT_HASH, { inputHash: INPUT_HASH, plan: [] });
     backend.providerCache.set(ISBN, createProviderRecord());
     const importedRecords = CURRENT_CATALOG.workIds.slice(0, 5).map((workId, index) => ({
       workId,
@@ -907,7 +855,7 @@ describe("Slice 10 data-sovereignty persistence", () => {
           recommendationCache: 0,
           providerCache: 0,
         },
-        meta: { schemaVersion: 2, catalogVersion: CURRENT_CATALOG.catalogVersion },
+        meta: { schemaVersion: 3, catalogVersion: CURRENT_CATALOG.catalogVersion },
       },
     });
     expect(backend.userWorks).toEqual(importedRecords);
@@ -932,7 +880,7 @@ describe("Slice 10 data-sovereignty persistence", () => {
     };
     backend.onboardingCompletedAt = COMPLETED_TIME;
     backend.draft = createAddDraft("two");
-    backend.recommendationCache.set(INPUT_HASH, createCacheRecord());
+    backend.recommendationCache.set(INPUT_HASH, { inputHash: INPUT_HASH, plan: [] });
     backend.providerCache.set(ISBN, createProviderRecord());
     const persistence = new ResilientPersistence({ primaryFactory: () => backend });
 
@@ -948,7 +896,7 @@ describe("Slice 10 data-sovereignty persistence", () => {
           recommendationCache: 0,
           providerCache: 0,
         },
-        meta: { schemaVersion: 2, catalogVersion: CURRENT_CATALOG.catalogVersion },
+        meta: { schemaVersion: 3, catalogVersion: CURRENT_CATALOG.catalogVersion },
       },
     });
     expect(await backend.readUserDataSnapshot()).toEqual({
@@ -2395,117 +2343,6 @@ describe("resilient onboarding persistence", () => {
       ]),
     );
     expect(await persistence.getUserWorks()).toHaveLength(2);
-  });
-
-  it("round-trips a versioned full recommendation plan without rendered explanations", async () => {
-    const backend = new ControllableBackend();
-    const persistence = new ResilientPersistence({ primaryFactory: () => backend });
-    const cache = createCacheRecord();
-
-    await persistence.saveRecommendationCache(cache);
-    cache.plan[0]!.tasteScore = 0.1;
-
-    expect(await persistence.getRecommendationCache(INPUT_HASH)).toEqual(createCacheRecord());
-    expect(backend.recommendationCache.get(INPUT_HASH)).not.toHaveProperty("renderedExplanation");
-  });
-
-  it.each([
-    ["non-lowercase SHA-256 key", { ...createCacheRecord(), inputHash: "A".repeat(64) }],
-    ["unknown engine version", { ...createCacheRecord(), engineVersion: "taste-v2" }],
-    ["timestamp without an offset", { ...createCacheRecord(), computedAt: "2026-08-14T10:10:00" }],
-    [
-      "rendered explanation payload",
-      {
-        ...createCacheRecord(),
-        plan: [
-          {
-            ...createCacheRecord().plan[0],
-            renderedExplanation: "derived sentences do not belong in cache",
-          },
-        ],
-      },
-    ],
-  ])("rejects a cache with %s before writing", async (_label, invalidCache) => {
-    const backend = new ControllableBackend();
-    const persistence = new ResilientPersistence({ primaryFactory: () => backend });
-    await persistence.initialize();
-
-    await expect(
-      Reflect.apply(persistence.saveRecommendationCache, persistence, [invalidCache]),
-    ).rejects.toThrow();
-
-    expect(backend.recommendationCache.size).toBe(0);
-    expect(persistence.getStatus()).toEqual({
-      state: "ready",
-      mode: "indexeddb",
-      warning: null,
-    });
-  });
-
-  it("treats a structurally corrupt cache as a miss without touching profile state", async () => {
-    const backend = new ControllableBackend();
-    const existingRecord: UserWorkRecord = {
-      workId: "existing-work",
-      readingState: "completed",
-      reaction: "favorite",
-      updatedAt: DRAFT_TIME,
-    };
-    const policies: RecommendationPolicies = {
-      preferCompleted: true,
-      preferHidden: false,
-      preferVerified: true,
-      excludeIncomplete: false,
-    };
-    backend.userWorks = [existingRecord];
-    backend.recommendationPolicies = policies;
-    backend.recommendationCache.set(INPUT_HASH, {
-      ...createCacheRecord(),
-      renderedExplanation: "cache must never store this sentence",
-    });
-    const persistence = new ResilientPersistence({ primaryFactory: () => backend });
-
-    expect(await persistence.getUserWorks()).toEqual([existingRecord]);
-    expect(await persistence.getPolicies()).toEqual(policies);
-    expect(await persistence.getRecommendationCache(INPUT_HASH)).toBeNull();
-    expect(persistence.getStatus()).toEqual({
-      state: "ready",
-      mode: "indexeddb",
-      warning: null,
-    });
-    expect(await persistence.getUserWorks()).toEqual([existingRecord]);
-    expect(await persistence.getPolicies()).toEqual(policies);
-  });
-
-  it("falls back to the warmed recommendation cache after a cache read failure", async () => {
-    const backend = new ControllableBackend();
-    const persistence = new ResilientPersistence({ primaryFactory: () => backend });
-    const cache = createCacheRecord();
-
-    await persistence.saveRecommendationCache(cache);
-    backend.failCacheRead = true;
-
-    expect(await persistence.getRecommendationCache(INPUT_HASH)).toEqual(cache);
-    expect(persistence.getStatus()).toMatchObject({
-      state: "degraded",
-      mode: "memory",
-      reason: "operation-failed",
-    });
-  });
-
-  it("replays a failed recommendation-cache write in the session mirror", async () => {
-    const backend = new ControllableBackend();
-    backend.failCacheWrite = true;
-    const persistence = new ResilientPersistence({ primaryFactory: () => backend });
-    const cache = createCacheRecord();
-
-    await persistence.saveRecommendationCache(cache);
-
-    expect(persistence.getStatus()).toMatchObject({
-      state: "degraded",
-      mode: "memory",
-      reason: "operation-failed",
-    });
-    expect(await persistence.getRecommendationCache(INPUT_HASH)).toEqual(cache);
   });
 
   it("removes one minimal planned work with authoritative readback while preserving siblings", async () => {

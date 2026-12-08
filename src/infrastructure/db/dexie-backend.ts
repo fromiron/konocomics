@@ -18,11 +18,11 @@ import {
 } from "./backend";
 import { DATABASE_SCHEMA_VERSION, KonocomicsDatabase } from "./database";
 import {
-  runtimeMetaV2,
+  createRuntimeMeta,
   validateUserDataSnapshot,
   type DataMutationReadback,
   type RawUserDataSnapshot,
-  type RuntimeMetaV2,
+  type RuntimeMeta,
   type UserDataSnapshot,
 } from "./export-v1";
 import {
@@ -31,12 +31,7 @@ import {
   ExternalWorkNotFoundError,
   mergeExternalWorkOnInsert,
 } from "./external-work";
-import type {
-  ExternalWorkRecord,
-  ProfileRecord,
-  ProviderCacheRecord,
-  RecommendationCacheRecord,
-} from "./records";
+import type { ExternalWorkRecord, ProfileRecord, ProviderCacheRecord } from "./records";
 import {
   createOnboardingCommit,
   parseOnboardingDraft,
@@ -300,14 +295,6 @@ export class DexiePersistenceBackend implements PersistenceBackend {
     await this.database.profile.put({ key: "policies", value: policies });
   }
 
-  async getRecommendationCache(inputHash: string): Promise<unknown | null> {
-    return (await this.database.recommendationCache.get(inputHash)) ?? null;
-  }
-
-  async setRecommendationCache(record: RecommendationCacheRecord): Promise<void> {
-    await this.database.recommendationCache.put(record);
-  }
-
   async getProviderCache(isbn: string): Promise<unknown | null> {
     return (await this.database.providerCache.get(isbn)) ?? null;
   }
@@ -362,10 +349,10 @@ export class DexiePersistenceBackend implements PersistenceBackend {
 
   async replaceUserData(
     snapshot: UserDataSnapshot,
-    runtimeMeta: RuntimeMetaV2,
+    runtimeMeta: RuntimeMeta,
   ): Promise<DataMutationReadback> {
     const validatedSnapshot = await validateUserDataSnapshot(snapshot);
-    const validatedMeta = runtimeMetaV2(runtimeMeta.catalogVersion);
+    const validatedMeta = createRuntimeMeta(runtimeMeta.catalogVersion);
     const profileRows: ProfileRecord[] = [
       { key: "adjustments", value: validatedSnapshot.profile.adjustments },
       { key: "policies", value: validatedSnapshot.profile.policies },
@@ -452,8 +439,8 @@ export class DexiePersistenceBackend implements PersistenceBackend {
     );
   }
 
-  async clearAllData(runtimeMeta: RuntimeMetaV2): Promise<DataMutationReadback> {
-    const validatedMeta = runtimeMetaV2(runtimeMeta.catalogVersion);
+  async clearAllData(runtimeMeta: RuntimeMeta): Promise<DataMutationReadback> {
+    const validatedMeta = createRuntimeMeta(runtimeMeta.catalogVersion);
     return this.database.transaction(
       "rw",
       [
@@ -497,7 +484,7 @@ export class DexiePersistenceBackend implements PersistenceBackend {
     );
   }
 
-  private async readMutationReadback(expectedMeta: RuntimeMetaV2): Promise<DataMutationReadback> {
+  private async readMutationReadback(expectedMeta: RuntimeMeta): Promise<DataMutationReadback> {
     const [
       userWorks,
       externalWorks,

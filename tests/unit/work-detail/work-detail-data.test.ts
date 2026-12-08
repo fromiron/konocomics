@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createWorkDetailBuilder } from "../../../scripts/catalog/work-detail-assets";
+import { buildRuntimeAssets } from "../../../scripts/catalog/runtime-assets";
+import { recommendationContextSchema } from "@/domain/recommendation/context-schema";
+import { selectContrastingWorks } from "@/domain/recommendation/contrast";
+import { loadContrastContinuation } from "@/features/work-detail/use-contrast-shelf";
+import { workDetailSchema } from "@/features/work-detail/detail-asset";
 import catalogJson from "@/data/generated/catalog-v1.json";
 import contextJson from "@/data/generated/recommendation-context-v1.json";
 import { catalogV1Schema } from "@/domain/catalog/schema";
@@ -23,6 +29,55 @@ const volume = {
 };
 
 describe("work book information", () => {
+  it("fills a blocked contrast shelf past the static prefix with the exact personalized results and evidence", async () => {
+    const context = recommendationContextSchema.parse(contextJson);
+    const built = createWorkDetailBuilder(catalog, context)("monster")!;
+    const detail = workDetailSchema.parse(JSON.parse(JSON.stringify(built.detail)));
+    expect(detail.hasMoreContrast).toBe(true);
+    const excluded = new Set([
+      ...detail.contrast.map((card) => card.id),
+      ...built.remainingIds.slice(0, 4),
+    ]);
+    const source = detail.work;
+    const expected = selectContrastingWorks({
+      source,
+      candidates: catalog.works,
+      excludedWorkIds: [
+        ...excluded,
+        ...detail.nearby.map((card) => card.id),
+        ...(detail.sameAuthor?.others.map((card) => card.id) ?? []),
+        ...(detail.sameAuthor?.featured ? [detail.sameAuthor.featured.id] : []),
+      ],
+    });
+    const runtime = buildRuntimeAssets(catalog, context);
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      const path = String(url);
+      if (path.endsWith("/monster.contrast.json")) return Response.json(built.remainingIds);
+      const hash = /^\/catalog\/nodes\/([a-f0-9]{64})\.json$/.exec(path)?.[1];
+      const blob = hash && runtime.assets.get(hash);
+      if (!blob) throw new Error("Unexpected Catalog asset request");
+      return new Response(blob);
+    });
+    try {
+      const cards = await loadContrastContinuation(
+        detail,
+        excluded,
+        6,
+        new AbortController().signal,
+      );
+      expect(cards.map(({ id, axisId, direction }) => [id, axisId, direction])).toEqual(
+        expected.map(({ work, contributions }) => [
+          work.id,
+          contributions[0]!.axisId,
+          contributions[0]!.direction,
+        ]),
+      );
+      expect(cards).toHaveLength(6);
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
   it("keeps verified series totals separate from the represented edition and preserves creator data", () => {
     for (const [id, count, edition] of [
       ["work-1ffb6ba18b9d7c2daeda", 16, 1],

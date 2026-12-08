@@ -20,6 +20,8 @@ export default defineConfig({
     },
   },
   test: {
+    // Node's own `localStorage` global would otherwise shadow the jsdom implementation.
+    execArgv: ["--no-experimental-webstorage"],
     // Catalog integration tests launch SQLite/Node processes and load the full catalog.
     // Bound file concurrency so those jobs do not starve component timers and I/O.
     maxWorkers: process.env.CI ? 2 : 4,

@@ -223,9 +223,9 @@ function jsonDigest(value: unknown) {
   return sha256(Buffer.from(JSON.stringify(value), "utf8"));
 }
 
-export function assertNode24(version = process.version) {
+export function assertNode26(version = process.version) {
   const major = Number.parseInt(version.replace(/^v/u, "").split(".", 1)[0] ?? "", 10);
-  if (major !== 24) throw new Error(`Catalog authority requires Node 24 LTS; received ${version}`);
+  if (major !== 26) throw new Error(`Catalog authority requires Node 26 LTS; received ${version}`);
 }
 
 function normalizeCell(value: string) {
@@ -338,18 +338,21 @@ function sqliteText(value: unknown, label: string) {
 
 function tableRows(db: DatabaseSync, config: (typeof ALL_CATALOG_TABLES)[number]): LexicalRow[] {
   const columns = ["sourceOrdinal", "sourceLine", ...config.headers];
-  return db
-    .prepare(
-      `SELECT ${columns.map(quoteIdentifier).join(", ")} FROM ${quoteIdentifier(
-        config.table,
-      )} ORDER BY "sourceOrdinal"`,
-    )
-    .all()
-    .map((row) => ({
-      sourceOrdinal: sqliteNumber(row.sourceOrdinal, `${config.path}: sourceOrdinal`),
-      sourceLine: sqliteNumber(row.sourceLine, `${config.path}: sourceLine`),
-      values: config.headers.map((header) => sqliteText(row[header], `${config.path}: ${header}`)),
-    }));
+  const statement = db.prepare(
+    `SELECT ${columns.map(quoteIdentifier).join(", ")} FROM ${quoteIdentifier(
+      config.table,
+    )} ORDER BY "sourceOrdinal"`,
+  );
+  const valueLabels = config.headers.map((header) => `${config.path}: ${header}`);
+  statement.setReturnArrays(true);
+  return statement.all().map((row) => {
+    assert(Array.isArray(row), `${config.path}: expected SQLite row array`);
+    return {
+      sourceOrdinal: sqliteNumber(row[0], `${config.path}: sourceOrdinal`),
+      sourceLine: sqliteNumber(row[1], `${config.path}: sourceLine`),
+      values: valueLabels.map((label, index) => sqliteText(row[index + 2], label)),
+    };
+  });
 }
 
 function schemaDefinitions(db: DatabaseSync) {
@@ -450,17 +453,26 @@ function databaseTables(db: DatabaseSync, enforceCutoverCounts: boolean): Lexica
     if (enforceCutoverCounts) {
       assert.equal(rows.length, config.expectedRows, `${config.path}: row count drift`);
     }
+    // Canonical projection writes one LF after the header and each record. Embedded breaks
+    // are quoted and the lexical CSV reader counts CR and LF separately inside quotes.
+    const lineBreak = /[\r\n]/gu;
+    let projectedLine = 1;
     rows.forEach((row, index) => {
       assert.equal(row.sourceOrdinal, index + 1, `${config.path}: non-contiguous sourceOrdinal`);
+      // A single empty column would serialize as a blank record and be skipped by the reader.
+      assert(
+        row.values.length !== 1 || row.values[0] !== "",
+        `${config.path}: sourceLine is not the canonical CSV projection line`,
+      );
+      projectedLine += 1;
+      for (const value of row.values) projectedLine += value.match(lineBreak)?.length ?? 0;
+      assert.equal(
+        row.sourceLine,
+        projectedLine,
+        `${config.path}: sourceLine is not the canonical CSV projection line`,
+      );
     });
-    const parsed = { path: config.path, headers: config.headers, rows };
-    const projected = parseLexicalCsv(config.path, serializeCsv(parsed), config.headers);
-    assert.deepEqual(
-      rows.map((row) => row.sourceLine),
-      projected.rows.map((row) => row.sourceLine),
-      `${config.path}: sourceLine is not the canonical CSV projection line`,
-    );
-    return parsed;
+    return { path: config.path, headers: config.headers, rows };
   });
 }
 
@@ -479,18 +491,21 @@ export function readCatalogAuthority(sourceDirectory: string, enforceCutoverCoun
   return withReadOnlyDatabase(databasePath, (db) => databaseTables(db, enforceCutoverCounts));
 }
 
-export function readCatalogAuthorityRecords(sourceDirectory: string) {
+export function readCatalogAuthorityRecords(
+  sourceDirectory: string,
+): ReadonlyMap<string, AuthorityRecord[]> {
   return new Map(
     readCatalogAuthority(sourceDirectory).map((table) => [
       table.path,
-      table.rows.map((row) => ({
-        row: row.sourceLine,
-        record: Object.fromEntries(
-          table.headers.map((header, index) => [header, row.values[index] ?? ""]),
-        ),
-      })),
+      table.rows.map((row) => {
+        const record: AuthorityRecord["record"] = {};
+        table.headers.forEach((header, index) => {
+          record[header] = row.values[index]!;
+        });
+        return { row: row.sourceLine, record };
+      }),
     ]),
-  ) as ReadonlyMap<string, AuthorityRecord[]>;
+  );
 }
 
 function catalogOpaquePaths(tables: readonly LexicalTable[]) {
@@ -652,7 +667,7 @@ function insertTables(db: DatabaseSync, tables: readonly LexicalTable[]) {
 }
 
 export function bootstrapCatalogAuthority(repoRoot: string, fromGit: string, outputPath: string) {
-  assertNode24();
+  assertNode26();
   const canonicalRoot = resolve(repoRoot);
   const output = resolve(canonicalRoot, outputPath);
   if (existsSync(output))
@@ -707,7 +722,7 @@ export function verifyCatalogAuthority(
   repoRoot = process.cwd(),
   options: { includeSourceData?: boolean } = {},
 ) {
-  assertNode24();
+  assertNode26();
   const canonicalRoot = resolve(repoRoot);
   const sourceDirectory = join(canonicalRoot, "data/source");
   const databasePath = join(sourceDirectory, CATALOG_DATABASE_FILE);
@@ -729,7 +744,7 @@ export function verifyCatalogCutover(
   repoRoot = process.cwd(),
   againstGit = CATALOG_CUTOVER_SOURCE_COMMIT,
 ) {
-  assertNode24();
+  assertNode26();
   const canonicalRoot = resolve(repoRoot);
   const sourceDirectory = join(canonicalRoot, "data/source");
   assertCatalogCutoverLayout(sourceDirectory);
@@ -772,7 +787,7 @@ export function finalizeCatalogAuthorityProjection(
   currentSourceDirectory: string,
   projectedSourceDirectory: string,
 ) {
-  assertNode24();
+  assertNode26();
   const currentDatabase = join(currentSourceDirectory, CATALOG_DATABASE_FILE);
   const currentTables = readCatalogAuthority(currentSourceDirectory, false);
   assertCatalogAuthorityLayout(currentSourceDirectory, currentTables);
