@@ -17,8 +17,12 @@ import {
   meetsFloatingPointThreshold,
   ownRecordValue,
 } from "./math";
-import { workSimilarity } from "./similarity";
-import type { GroupContribution, WorkSimilarityResult } from "./types";
+import {
+  calculateAxisGroupSimilarity,
+  calculateThemeGroupSimilarity,
+  prepareWorkSimilarityScorer,
+} from "./similarity";
+import type { GroupContribution } from "./types";
 
 type AxisNegativeReasonId = Exclude<
   FactorBackedNegativeReasonId,
@@ -115,46 +119,21 @@ function collectReasonSources(negativeRecords: readonly UserWorkRecord[]) {
   return { factorSources, vagueSources };
 }
 
-function sortedSourceIds(sourceIds: ReadonlySet<string> | undefined) {
-  return [...(sourceIds ?? [])].sort(compareText);
-}
-
-function createSimilarityReader(left: Work) {
-  const cache = new Map<string, WorkSimilarityResult>();
-  return (right: Work) => {
-    const cached = cache.get(right.id);
-    if (cached !== undefined) {
-      return cached;
-    }
-    const similarity = workSimilarity(left, right);
-    cache.set(right.id, similarity);
-    return similarity;
-  };
-}
-
-function triggeringSourceIds(options: {
-  reasonId: FactorBackedNegativeReasonId;
-  sourceWorkIds: readonly string[];
-  candidate: Work;
-  worksById: Readonly<Record<string, Work>>;
-  candidateSimilarityTo: (source: Work) => WorkSimilarityResult;
-  anchorSimilarityTo: (source: Work) => WorkSimilarityResult;
-}) {
-  const {
-    anchorSimilarityTo,
-    candidate,
-    candidateSimilarityTo,
-    reasonId,
-    sourceWorkIds,
-    worksById,
-  } = options;
-
+function matchedSourceIds(
+  candidate: Work,
+  reasonId: FactorBackedNegativeReasonId,
+  sourceWorkIds: readonly string[],
+  worksById: Readonly<Record<string, Work>>,
+) {
   if (reasonId === "artStyleDislike") {
     return sourceWorkIds.filter((workId) => {
       const source = ownRecordValue(worksById, workId);
       return (
         source !== undefined &&
-        meetsFloatingPointThreshold(candidateSimilarityTo(source).groups.art.adjustedScore, 0.75)
+        meetsFloatingPointThreshold(
+          calculateAxisGroupSimilarity(candidate, source, "art").adjustedScore,
+          0.75,
+        )
       );
     });
   }
@@ -165,10 +144,9 @@ function triggeringSourceIds(options: {
       return (
         source !== undefined &&
         meetsFloatingPointThreshold(
-          candidateSimilarityTo(source).groups.theme.adjustedScore,
+          calculateThemeGroupSimilarity(candidate, source).adjustedScore,
           0.7,
-        ) &&
-        meetsFloatingPointThreshold(anchorSimilarityTo(source).groups.theme.adjustedScore, 0.7)
+        )
       );
     });
   }
@@ -177,7 +155,7 @@ function triggeringSourceIds(options: {
 }
 
 function calculateVaguePenalty(options: {
-  candidateSimilarityTo: (source: Work) => WorkSimilarityResult;
+  candidateSimilarityTo: (source: Work) => number;
   sourceWorkIds: readonly string[];
   worksById: Readonly<Record<string, Work>>;
 }) {
@@ -189,7 +167,7 @@ function calculateVaguePenalty(options: {
     if (source === undefined) {
       continue;
     }
-    matches.push({ sourceWorkId, score: candidateSimilarityTo(source).score });
+    matches.push({ sourceWorkId, score: candidateSimilarityTo(source) });
   }
 
   const byScore = matches.sort(
@@ -213,85 +191,99 @@ function calculateVaguePenalty(options: {
   };
 }
 
+export function prepareNegativePenaltyScorer(
+  negativeRecords: readonly UserWorkRecord[],
+  worksById: Readonly<Record<string, Work>>,
+) {
+  const { factorSources, vagueSources } = collectReasonSources(negativeRecords);
+  const sourcesByReason = FACTOR_BACKED_NEGATIVE_REASON_IDS.flatMap((reasonId) => {
+    const ids = factorSources.get(reasonId);
+    return ids === undefined ? [] : [{ reasonId, ids: [...ids].sort(compareText) }];
+  });
+  const vagueSourceIds = [...vagueSources].sort(compareText);
+  const similarityScore = prepareWorkSimilarityScorer();
+  const genericSourcesByAnchor = new Map<Work, string[]>();
+
+  return (candidate: Work, bestAnchor: Work): NegativePenaltyResult => {
+    const triggeredFactorPenalties: TriggeredFactorPenalty[] = [];
+    for (const { reasonId, ids } of sourcesByReason) {
+      let eligibleIds: readonly string[] = ids;
+      if (reasonId === "genericStory") {
+        let anchorMatches = genericSourcesByAnchor.get(bestAnchor);
+        if (anchorMatches === undefined) {
+          anchorMatches = matchedSourceIds(bestAnchor, reasonId, ids, worksById);
+          genericSourcesByAnchor.set(bestAnchor, anchorMatches);
+        }
+        eligibleIds = anchorMatches;
+      }
+      const sourceWorkIds = matchedSourceIds(candidate, reasonId, eligibleIds, worksById);
+      if (sourceWorkIds.length !== 0) {
+        triggeredFactorPenalties.push({
+          reasonId,
+          sourceWorkIds,
+          nominalAmount: FACTOR_PENALTY_AMOUNTS[reasonId],
+        });
+      }
+    }
+
+    const rawFactorPenalty = triggeredFactorPenalties.reduce(
+      (sum, penalty) => sum + penalty.nominalAmount,
+      0,
+    );
+    const factorPenalty = Math.min(FACTOR_PENALTY_CAP, rawFactorPenalty);
+    const factorScale = rawFactorPenalty === 0 ? 0 : factorPenalty / rawFactorPenalty;
+    const factorContributions = triggeredFactorPenalties.map<GroupContribution>((penalty) => ({
+      source: "penalty",
+      group: FACTOR_PENALTY_GROUPS[penalty.reasonId],
+      factorId: penalty.reasonId,
+      value: -penalty.nominalAmount * factorScale,
+      anchorWorkIds: penalty.sourceWorkIds,
+      negativeReasonId: penalty.reasonId,
+      explainable: true,
+    }));
+
+    const vague = calculateVaguePenalty({
+      candidateSimilarityTo: (source) => similarityScore(candidate, source),
+      sourceWorkIds: vagueSourceIds,
+      worksById,
+    });
+    const vagueContribution: GroupContribution[] =
+      vague.sourceWorkId === undefined || vague.amount === 0
+        ? []
+        : [
+            {
+              source: "penalty",
+              group: "overall",
+              factorId: "vagueDislike",
+              value: -vague.amount,
+              anchorWorkIds: [vague.sourceWorkId],
+              negativeReasonId: "vagueDislike",
+              explainable: false,
+            },
+          ];
+
+    const penaltiesApplied: NegativeReasonId[] = triggeredFactorPenalties.map(
+      (penalty) => penalty.reasonId,
+    );
+    if (vague.amount > 0) {
+      penaltiesApplied.push("vagueDislike");
+    }
+
+    return {
+      factorPenalty,
+      vaguePenalty: vague.amount,
+      totalPenalty: factorPenalty + vague.amount,
+      contributions: [...factorContributions, ...vagueContribution],
+      penaltiesApplied,
+    };
+  };
+}
+
 export function calculateNegativePenalties({
   bestAnchor,
   candidate,
   negativeRecords,
   worksById,
 }: CalculateNegativePenaltiesInput): NegativePenaltyResult {
-  const { factorSources, vagueSources } = collectReasonSources(negativeRecords);
-  const candidateSimilarityTo = createSimilarityReader(candidate);
-  const anchorSimilarityTo = createSimilarityReader(bestAnchor);
-
-  const triggeredFactorPenalties =
-    FACTOR_BACKED_NEGATIVE_REASON_IDS.flatMap<TriggeredFactorPenalty>((reasonId) => {
-      const sourceWorkIds = triggeringSourceIds({
-        reasonId,
-        sourceWorkIds: sortedSourceIds(factorSources.get(reasonId)),
-        candidate,
-        worksById,
-        candidateSimilarityTo,
-        anchorSimilarityTo,
-      });
-      return sourceWorkIds.length === 0
-        ? []
-        : [
-            {
-              reasonId,
-              sourceWorkIds,
-              nominalAmount: FACTOR_PENALTY_AMOUNTS[reasonId],
-            },
-          ];
-    });
-
-  const rawFactorPenalty = triggeredFactorPenalties.reduce(
-    (sum, penalty) => sum + penalty.nominalAmount,
-    0,
-  );
-  const factorPenalty = Math.min(FACTOR_PENALTY_CAP, rawFactorPenalty);
-  const factorScale = rawFactorPenalty === 0 ? 0 : factorPenalty / rawFactorPenalty;
-  const factorContributions = triggeredFactorPenalties.map<GroupContribution>((penalty) => ({
-    source: "penalty",
-    group: FACTOR_PENALTY_GROUPS[penalty.reasonId],
-    factorId: penalty.reasonId,
-    value: -penalty.nominalAmount * factorScale,
-    anchorWorkIds: penalty.sourceWorkIds,
-    negativeReasonId: penalty.reasonId,
-    explainable: true,
-  }));
-
-  const vague = calculateVaguePenalty({
-    candidateSimilarityTo,
-    sourceWorkIds: sortedSourceIds(vagueSources),
-    worksById,
-  });
-  const vagueContribution: GroupContribution[] =
-    vague.sourceWorkId === undefined || vague.amount === 0
-      ? []
-      : [
-          {
-            source: "penalty",
-            group: "overall",
-            factorId: "vagueDislike",
-            value: -vague.amount,
-            anchorWorkIds: [vague.sourceWorkId],
-            negativeReasonId: "vagueDislike",
-            explainable: false,
-          },
-        ];
-
-  const penaltiesApplied: NegativeReasonId[] = triggeredFactorPenalties.map(
-    (penalty) => penalty.reasonId,
-  );
-  if (vague.amount > 0) {
-    penaltiesApplied.push("vagueDislike");
-  }
-
-  return {
-    factorPenalty,
-    vaguePenalty: vague.amount,
-    totalPenalty: factorPenalty + vague.amount,
-    contributions: [...factorContributions, ...vagueContribution],
-    penaltiesApplied,
-  };
+  return prepareNegativePenaltyScorer(negativeRecords, worksById)(candidate, bestAnchor);
 }

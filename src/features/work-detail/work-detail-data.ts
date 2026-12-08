@@ -93,6 +93,26 @@ export function resolveWorkBookMetadata(
   };
 }
 
+// Bibliographic links tolerate spacing differences without changing Catalog identity rules.
+const creatorKey = (name: string) => normalizeCreator(name).replace(/\s+/gu, "");
+const worksByCreatorForCatalog = new WeakMap<CatalogV1, Map<string, Work[]>>();
+
+function worksByCreator(catalog: CatalogV1) {
+  const existing = worksByCreatorForCatalog.get(catalog);
+  if (existing !== undefined) return existing;
+  const index = new Map<string, Work[]>();
+  for (const work of catalog.works) {
+    for (const key of new Set(work.creators.map(creatorKey))) {
+      if (key === "") continue;
+      const works = index.get(key);
+      if (works === undefined) index.set(key, [work]);
+      else works.push(work);
+    }
+  }
+  worksByCreatorForCatalog.set(catalog, index);
+  return index;
+}
+
 /**
  * The author's other Catalog works for the detail page. The featured work is the recommendable
  * one with the most Rakuten reviews (ties by work ID); the rest follow in the same order and
@@ -103,34 +123,36 @@ export function selectSameAuthorWorks(
   source: Work,
   reviewCountOf: (workId: string) => number | undefined,
 ) {
-  // Bibliographic links tolerate spacing differences without changing Catalog identity rules.
-  const creatorKey = (name: string) => normalizeCreator(name).replace(/\s+/gu, "");
   const authors = new Map<string, string>();
   for (const name of source.creators) {
     const key = creatorKey(name);
     if (key !== "" && !authors.has(key)) authors.set(key, name);
   }
-  const authorEntries = [...authors];
+  const index = worksByCreator(catalog);
+  const matchingWorks = new Set<Work>();
   const sharedAuthorsByWorkId = new Map<string, string[]>();
+  const connectedAuthors: string[] = [];
+  for (const [key, name] of authors) {
+    let connected = false;
+    for (const work of index.get(key) ?? []) {
+      if (work.id === source.id) continue;
+      connected = true;
+      matchingWorks.add(work);
+      const shared = sharedAuthorsByWorkId.get(work.id);
+      if (shared === undefined) sharedAuthorsByWorkId.set(work.id, [name]);
+      else shared.push(name);
+    }
+    if (connected) connectedAuthors.push(name);
+  }
   const byReviewsThenId = (left: Work, right: Work) =>
     (reviewCountOf(right.id) ?? -1) - (reviewCountOf(left.id) ?? -1) ||
     (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
-  const candidates = catalog.works
-    .filter((work) => {
-      if (work.id === source.id) return false;
-      const keys = new Set(work.creators.map(creatorKey));
-      const shared = authorEntries.filter(([key]) => keys.has(key)).map(([, name]) => name);
-      if (shared.length === 0) return false;
-      sharedAuthorsByWorkId.set(work.id, shared);
-      return true;
-    })
-    .sort(byReviewsThenId);
-  if (candidates.length === 0) return null;
+  if (matchingWorks.size === 0) return null;
+  const candidates = [...matchingWorks].sort(byReviewsThenId);
   const featured = candidates.find((work) => work.eligibility.recommendationEligible);
   const others = candidates.filter((work) => work !== featured);
-  const connectedAuthors = new Set([...sharedAuthorsByWorkId.values()].flat());
   return {
-    authors: [...authors.values()].filter((name) => connectedAuthors.has(name)),
+    authors: connectedAuthors,
     sharedAuthorsByWorkId,
     featured: featured ?? null,
     others,

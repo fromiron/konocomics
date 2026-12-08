@@ -57,6 +57,25 @@ describe("library search", () => {
     expect(catalogWorkForRakutenItem(catalog, { isbn: volume.isbn })?.id).toBe(volume.workId);
     expect(catalogWorkForRakutenItem(catalog, { isbn: "9784101010014" })).toBeUndefined();
   });
+
+  it("keeps the first equivalent ISBN match for each Catalog snapshot", () => {
+    const first = catalog.works[0]!;
+    const second = catalog.works[1]!;
+    const volume = catalog.volumes[0]!;
+    const editions = [
+      { ...volume, workId: first.id, isbn: "0-306-40615-2" },
+      { ...volume, workId: second.id, isbn: "9780306406157" },
+    ];
+    const item = { isbn: "9780306406157" };
+    const snapshot = { works: catalog.works, volumes: editions };
+    expect(catalogWorkForRakutenItem(snapshot, item)).toBe(first);
+    expect(catalogWorkForRakutenItem(snapshot, { isbn: "０３０６４０６１５２" })).toBe(first);
+    expect(catalogWorkForRakutenItem({ ...snapshot, volumes: [...editions].reverse() }, item)).toBe(
+      second,
+    );
+    expect(catalogWorkForRakutenItem({ ...snapshot, works: [second] }, item)).toBeUndefined();
+  });
+
   it("ranks normalized exact titles and aliases before prefix, substring and fuzzy matches", () => {
     const base = catalog.works[0]!;
     const works = [
@@ -104,5 +123,16 @@ describe("library search", () => {
     for (const query of ["あ".repeat(101), "あ".repeat(220), "😀".repeat(51)])
       expect(search.search(query)).toEqual([]);
     expect(works[2]!.creators).toEqual(["藤本 タツキ"]);
+  });
+
+  it("keeps short queries literal and allows one edit once it fits the fuzzy threshold", () => {
+    const base = catalog.works[0]!;
+    const works = [
+      { ...base, id: "literal", title: "abcd", titleKana: undefined, aliases: [], creators: [] },
+      { ...base, id: "edited", title: "abxd", titleKana: undefined, aliases: [], creators: [] },
+    ];
+    const search = createLibraryWorkSearch(works);
+    expect(search.search("abc").map((work) => work.id)).toEqual(["literal"]);
+    expect(search.search("abcd").map((work) => work.id)).toEqual(["literal", "edited"]);
   });
 });

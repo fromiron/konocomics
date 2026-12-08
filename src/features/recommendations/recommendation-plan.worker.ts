@@ -14,15 +14,21 @@ let staticInput: Pick<RecommendationInput, "catalog" | "context"> | null = null;
 let assets: { key: string; promise: Promise<CatalogSelection> } | undefined;
 let latestPreview = 0;
 const plans = new Map<string, RecommendationPlanEntry[]>();
+const WORKER_SLICE_MS = 8;
+
 async function calculate(input: RecommendationInput, isCurrent: () => boolean, preview = false) {
   const key = `${preview ? "preview" : "full"}:${serializeRecommendationInput(input)}`;
   const cached = plans.get(key);
   if (cached !== undefined) return cached;
   const steps = buildRecommendationPlanSteps(input);
+  let sliceStarted = performance.now();
   let next = steps.next();
   while (!next.done) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    if (!isCurrent()) throw new Error("Recommendation request superseded");
+    if (performance.now() - sliceStarted >= WORKER_SLICE_MS) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (!isCurrent()) throw new Error("Recommendation request superseded");
+      sliceStarted = performance.now();
+    }
     next = steps.next();
   }
   const result = preview

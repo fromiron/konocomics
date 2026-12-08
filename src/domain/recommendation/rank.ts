@@ -23,7 +23,7 @@ import {
   selectRecommendationPlanEntries,
   sortScoredRecommendations,
 } from "./ordering";
-import { calculateNegativePenalties } from "./penalty";
+import { prepareNegativePenaltyScorer } from "./penalty";
 import type {
   GroupContribution,
   RecommendationPlanEntry,
@@ -141,21 +141,24 @@ function baselineContribution(weight: number): GroupContribution {
   };
 }
 
+type CandidateScore = Pick<
+  ScoredRecommendation,
+  "workId" | "tasteScore" | "confidence" | "bestAnchorId" | "contributions" | "penaltiesApplied"
+>;
+
 function scoreCandidate(options: {
   work: Work;
   positiveAnchorScoreFor: PositiveAnchorScorer;
-  records: readonly UserWorkRecord[];
+  negativePenaltiesFor: ReturnType<typeof prepareNegativePenaltyScorer>;
   worksById: Readonly<Record<string, Work>>;
   profileConfidence: number;
   input: RecommendationInput;
-  popularWorkIds: ReadonlySet<string>;
-}): ScoredRecommendation | null {
+}): CandidateScore | null {
   const {
     input,
+    negativePenaltiesFor,
     positiveAnchorScoreFor,
-    popularWorkIds,
     profileConfidence,
-    records,
     work,
     worksById,
   } = options;
@@ -169,12 +172,7 @@ function scoreCandidate(options: {
   }
 
   const adjustment = calculateExplicitAdjustment(work, input.adjustments);
-  const penalties = calculateNegativePenalties({
-    candidate: work,
-    bestAnchor,
-    negativeRecords: records,
-    worksById,
-  });
+  const penalties = negativePenaltiesFor(work, bestAnchor);
   const policyAdjustment =
     input.policies.preferCompleted && work.status !== "completed" ? -COMPLETED_POLICY_PENALTY : 0;
   const preClampScore =
@@ -232,31 +230,18 @@ function scoreCandidate(options: {
     });
   }
 
-  const metadata = constraintMetadataFor(work.id, input.context);
-  const market = marketSignalFor(work.id, input.context);
   const confidence = calculateRecommendationConfidence(
     profileConfidence,
     calculateWorkConfidence(work),
   );
 
   return {
-    work,
     workId: work.id,
     tasteScore,
     confidence,
     bestAnchorId: anchorScore.bestAnchorId,
     contributions: sortContributions(ledger),
     penaltiesApplied: penalties.penaltiesApplied,
-    bayesianRating: calculateBayesianRating(
-      market.reviewAverage,
-      market.reviewCount,
-      input.context.marketSnapshot.catalogAverageRating,
-    ),
-    maturity: calculateMaturity(metadata.volumeCount),
-    isPopular: popularWorkIds.has(work.id),
-    isDiscovery: metadata.catalogRole === "discovery",
-    majorThemeKey: majorThemeKey(work),
-    seriesGroupId: metadata.seriesGroupId ?? work.id,
   };
 }
 
@@ -318,18 +303,35 @@ export function* buildRecommendationPlanSteps(
   );
   const profileConfidence = calculateProfileConfidence(catalogRecords);
   const positiveAnchorScoreFor = preparePositiveAnchorScorer(anchors);
+  const negativePenaltiesFor = prepareNegativePenaltyScorer(catalogRecords, worksById);
   const scored: ScoredRecommendation[] = [];
   for (const [index, work] of candidates.entries()) {
     const result = scoreCandidate({
       work,
       positiveAnchorScoreFor,
-      records: catalogRecords,
+      negativePenaltiesFor,
       worksById,
       profileConfidence,
       input,
-      popularWorkIds,
     });
-    if (result !== null) scored.push(result);
+    if (result !== null) {
+      const metadata = constraintMetadataFor(work.id, input.context);
+      const market = marketSignalFor(work.id, input.context);
+      scored.push({
+        ...result,
+        work,
+        bayesianRating: calculateBayesianRating(
+          market.reviewAverage,
+          market.reviewCount,
+          input.context.marketSnapshot.catalogAverageRating,
+        ),
+        maturity: calculateMaturity(metadata.volumeCount),
+        isPopular: popularWorkIds.has(work.id),
+        isDiscovery: metadata.catalogRole === "discovery",
+        majorThemeKey: majorThemeKey(work),
+        seriesGroupId: metadata.seriesGroupId ?? work.id,
+      });
+    }
     if (index % 32 === 31) yield;
   }
   const sorted = sortScoredRecommendations(scored, input.policies);
@@ -364,26 +366,25 @@ export function scoreWorkCompatibility(
     return null;
   }
 
-  const eligibleCandidates = filterEligibleCandidates({
-    works: input.catalog.works,
-    records: catalogRecords,
-    adjustments: input.adjustments,
-    policies: input.policies,
-  });
   const candidate = scoreCandidate({
     work,
     positiveAnchorScoreFor: (candidateWork) => calculatePositiveAnchorScore(candidateWork, anchors),
-    records: catalogRecords,
+    negativePenaltiesFor: prepareNegativePenaltyScorer(catalogRecords, worksById),
     worksById,
     profileConfidence: calculateProfileConfidence(catalogRecords),
     input,
-    popularWorkIds: determinePopularWorkIds(
-      eligibleCandidates.map((eligibleWork) => eligibleWork.id),
-      input.context,
-    ),
   });
 
-  return candidate === null ? null : publicRecommendation(planRecommendation(candidate));
+  return candidate === null
+    ? null
+    : {
+        workId: candidate.workId,
+        tasteScore: candidate.tasteScore,
+        ...serializeRecommendationConfidence(candidate.confidence),
+        bestAnchorId: candidate.bestAnchorId,
+        contributions: candidate.contributions,
+        penaltiesApplied: candidate.penaltiesApplied,
+      };
 }
 
 export function rankRecommendations(input: RecommendationInput): RankedRecommendation[] {

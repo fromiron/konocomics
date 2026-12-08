@@ -6,7 +6,6 @@ import {
   TONE_AXIS_IDS,
 } from "../catalog/constants";
 import type {
-  AxisFactor,
   AxisId,
   CoverageGroup,
   GenreTag,
@@ -15,11 +14,7 @@ import type {
   ThemeTag,
   Work,
 } from "../catalog/types";
-import {
-  adjustScoreForCoverage,
-  calculateAxisPairCoverage,
-  calculateTagPairCoverage,
-} from "./coverage";
+import { adjustScoreForCoverage, calculateAxisPairCoverage } from "./coverage";
 import { GROUP_WEIGHTS, PRESENCE_SENSITIVE_AXIS_IDS } from "./constants";
 import type { GroupSimilarityResult, SimilarityContribution, WorkSimilarityResult } from "./types";
 
@@ -48,17 +43,22 @@ export function calculateAxisValueSimilarity(axisId: AxisId, left: ScaleValue, r
   return 1 - distance;
 }
 
-function knownPair(
-  left: AxisFactor,
-  right: AxisFactor,
-): {
-  left: Extract<AxisFactor, { state: "known" }>;
-  right: Extract<AxisFactor, { state: "known" }>;
-} | null {
-  if (left.state !== "known" || right.state !== "known") {
-    return null;
+function axisGroupStats(left: Work, right: Work, group: AxisCoverageGroup) {
+  const axisIds = axisIdsForGroup(group);
+  const { coverage } = calculateAxisPairCoverage(left.axes, right.axes, axisIds);
+  let totalWeight = 0;
+  let weightedSimilarity = 0;
+  for (const axisId of axisIds) {
+    const a = left.axes[axisId];
+    const b = right.axes[axisId];
+    if (a.state !== "known" || b.state !== "known") continue;
+    const weight = Math.min(a.confidence, b.confidence);
+    totalWeight += weight;
+    weightedSimilarity += calculateAxisValueSimilarity(axisId, a.value, b.value) * weight;
   }
-  return { left, right };
+  const rawScore = totalWeight === 0 ? 0.5 : weightedSimilarity / totalWeight;
+  const { coverageScale, adjustedScore } = adjustScoreForCoverage(group, rawScore, coverage);
+  return { totalWeight, rawScore, coverage, coverageScale, adjustedScore };
 }
 
 export function calculateAxisGroupSimilarity(
@@ -66,46 +66,47 @@ export function calculateAxisGroupSimilarity(
   right: Work,
   group: AxisCoverageGroup,
 ): GroupSimilarityResult {
-  const axisIds = axisIdsForGroup(group);
-  const { coverage } = calculateAxisPairCoverage(left.axes, right.axes, axisIds);
-  const observations = axisIds.flatMap((axisId) => {
-    const pair = knownPair(left.axes[axisId], right.axes[axisId]);
-    if (pair === null) {
-      return [];
-    }
-    return [
-      {
-        axisId,
-        effectiveWeight: Math.min(pair.left.confidence, pair.right.confidence),
-        similarity: calculateAxisValueSimilarity(axisId, pair.left.value, pair.right.value),
-      },
-    ];
-  });
-  const observedEffectiveWeightSum = observations.reduce(
-    (sum, observation) => sum + observation.effectiveWeight,
-    0,
+  const { totalWeight, rawScore, coverage, coverageScale, adjustedScore } = axisGroupStats(
+    left,
+    right,
+    group,
   );
-  const rawScore =
-    observedEffectiveWeightSum === 0
-      ? 0.5
-      : observations.reduce(
-          (sum, observation) => sum + observation.similarity * observation.effectiveWeight,
-          0,
-        ) / observedEffectiveWeightSum;
-  const { adjustedScore, coverageScale } = adjustScoreForCoverage(group, rawScore, coverage);
-  const contributions =
-    observedEffectiveWeightSum === 0
-      ? []
-      : observations.flatMap<SimilarityContribution>((observation) => {
-          const value =
-            (observation.similarity - 0.5) *
-            (observation.effectiveWeight / observedEffectiveWeightSum) *
-            GROUP_WEIGHTS[group] *
-            coverageScale;
-          return value === 0 ? [] : [{ group, factorId: observation.axisId, value }];
-        });
-
+  const contributions: SimilarityContribution[] = [];
+  if (totalWeight !== 0 && coverageScale !== 0) {
+    for (const axisId of axisIdsForGroup(group)) {
+      const a = left.axes[axisId];
+      const b = right.axes[axisId];
+      if (a.state !== "known" || b.state !== "known") continue;
+      const value =
+        (calculateAxisValueSimilarity(axisId, a.value, b.value) - 0.5) *
+        (Math.min(a.confidence, b.confidence) / totalWeight) *
+        GROUP_WEIGHTS[group] *
+        coverageScale;
+      if (value !== 0) contributions.push({ group, factorId: axisId, value });
+    }
+  }
   return { group, rawScore, coverage, coverageScale, adjustedScore, contributions };
+}
+
+function tagGroupStats<Tag extends GenreTag | ThemeTag>(
+  group: "genre" | "theme",
+  left: ReadonlyMap<Tag, number>,
+  right: ReadonlyMap<Tag, number>,
+) {
+  const coverage = left.size === 0 || right.size === 0 ? 0 : 1;
+  let union = 0;
+  let intersection = 0;
+  for (const [tag, a] of left) {
+    const b = right.get(tag) ?? 0;
+    union += Math.max(a, b);
+    intersection += Math.min(a, b);
+  }
+  for (const [tag, b] of right) {
+    if (!left.has(tag)) union += b;
+  }
+  const rawScore = union === 0 ? 0.5 : intersection / union;
+  const { coverageScale, adjustedScore } = adjustScoreForCoverage(group, rawScore, coverage);
+  return { union, rawScore, coverage, coverageScale, adjustedScore };
 }
 
 function calculateTagGroupSimilarity<Tag extends GenreTag | ThemeTag>(options: {
@@ -115,36 +116,21 @@ function calculateTagGroupSimilarity<Tag extends GenreTag | ThemeTag>(options: {
   rightWeights: ReadonlyMap<Tag, number>;
 }): GroupSimilarityResult {
   const { group, leftWeights, orderedTags, rightWeights } = options;
-  const coverage = calculateTagPairCoverage([...leftWeights], [...rightWeights]);
-  const tagWeights = orderedTags.flatMap((factorId) => {
-    const leftWeight = leftWeights.get(factorId) ?? 0;
-    const rightWeight = rightWeights.get(factorId) ?? 0;
-    const unionWeight = Math.max(leftWeight, rightWeight);
-    return unionWeight === 0
-      ? []
-      : [
-          {
-            factorId,
-            intersectionWeight: Math.min(leftWeight, rightWeight),
-            unionWeight,
-          },
-        ];
-  });
-  const totalUnionWeight = tagWeights.reduce((sum, tag) => sum + tag.unionWeight, 0);
-  const totalIntersectionWeight = tagWeights.reduce((sum, tag) => sum + tag.intersectionWeight, 0);
-  const rawScore = totalUnionWeight === 0 ? 0.5 : totalIntersectionWeight / totalUnionWeight;
-  const { adjustedScore, coverageScale } = adjustScoreForCoverage(group, rawScore, coverage);
-  const contributions =
-    totalUnionWeight === 0
-      ? []
-      : tagWeights.flatMap<SimilarityContribution>((tag) => {
-          const value =
-            ((tag.intersectionWeight - 0.5 * tag.unionWeight) / totalUnionWeight) *
-            GROUP_WEIGHTS[group] *
-            coverageScale;
-          return value === 0 ? [] : [{ group, factorId: tag.factorId, value }];
-        });
-
+  const { union, rawScore, coverage, coverageScale, adjustedScore } = tagGroupStats(
+    group,
+    leftWeights,
+    rightWeights,
+  );
+  const contributions: SimilarityContribution[] = [];
+  if (union !== 0 && coverageScale !== 0) {
+    for (const factorId of orderedTags) {
+      const a = leftWeights.get(factorId) ?? 0;
+      const b = rightWeights.get(factorId) ?? 0;
+      const value =
+        ((Math.min(a, b) - 0.5 * Math.max(a, b)) / union) * GROUP_WEIGHTS[group] * coverageScale;
+      if (value !== 0) contributions.push({ group, factorId, value });
+    }
+  }
   return { group, rawScore, coverage, coverageScale, adjustedScore, contributions };
 }
 
@@ -188,12 +174,54 @@ export function workSimilarity(left: Work, right: Work): WorkSimilarityResult {
   const contributions = [genre, theme, narrative, tone, art].flatMap(
     (result) => result.contributions,
   );
-  const score =
-    genre.adjustedScore * GROUP_WEIGHTS.genre +
-    theme.adjustedScore * GROUP_WEIGHTS.theme +
-    narrative.adjustedScore * GROUP_WEIGHTS.narrative +
-    tone.adjustedScore * GROUP_WEIGHTS.tone +
-    art.adjustedScore * GROUP_WEIGHTS.art;
-
+  const score = weightedSimilarity(
+    genre.adjustedScore,
+    theme.adjustedScore,
+    narrative.adjustedScore,
+    tone.adjustedScore,
+    art.adjustedScore,
+  );
   return { score, groups, contributions };
+}
+
+function weightedSimilarity(
+  genre: number,
+  theme: number,
+  narrative: number,
+  tone: number,
+  art: number,
+) {
+  return (
+    genre * GROUP_WEIGHTS.genre +
+    theme * GROUP_WEIGHTS.theme +
+    narrative * GROUP_WEIGHTS.narrative +
+    tone * GROUP_WEIGHTS.tone +
+    art * GROUP_WEIGHTS.art
+  );
+}
+
+/** Reuse tag weights within one scoring operation. Build evidence only for displayed matches. */
+export function prepareWorkSimilarityScorer() {
+  const weights = new WeakMap<
+    Work,
+    { genre: Map<GenreTag, number>; theme: Map<ThemeTag, number> }
+  >();
+  function tags(work: Work) {
+    const cached = weights.get(work);
+    if (cached !== undefined) return cached;
+    const prepared = { genre: genreWeights(work.genres), theme: themeWeights(work.themes) };
+    weights.set(work, prepared);
+    return prepared;
+  }
+  return (left: Work, right: Work) => {
+    const a = tags(left);
+    const b = tags(right);
+    return weightedSimilarity(
+      tagGroupStats("genre", a.genre, b.genre).adjustedScore,
+      tagGroupStats("theme", a.theme, b.theme).adjustedScore,
+      axisGroupStats(left, right, "narrative").adjustedScore,
+      axisGroupStats(left, right, "tone").adjustedScore,
+      axisGroupStats(left, right, "art").adjustedScore,
+    );
+  };
 }

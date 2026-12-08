@@ -2,20 +2,22 @@
 
 import { Link } from "@tanstack/react-router";
 import { ExternalLinkIcon } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { buttonClassName } from "@/components/design-system/button";
 import { PageHeader } from "@/components/layout/page-header";
 import { DiscoveryCard, DiscoveryReason } from "@/components/media/discovery-card";
 import { MediaShelf } from "@/components/media/media-shelf";
-import type { Work } from "@/domain/catalog/types";
+import type { CatalogV1, Work } from "@/domain/catalog/types";
 import { explanationClusterFor } from "@/domain/explanation";
 import {
   parseDnaShareLink,
   type DnaShareLink,
   type DnaShareReasonFactorId,
 } from "@/domain/profile/dna-share";
-import { useCatalog } from "@/features/catalog/catalog-provider";
+import { loadCatalogSelection } from "@/features/catalog/catalog-assets";
+import { CatalogFailure } from "@/features/catalog/catalog-provider";
+import { runtimeManifest } from "@/features/catalog/runtime-manifest";
 import { recordEntrySource } from "@/features/landing/entry-source";
 import type { LandingVisitorState } from "@/features/landing/home-hero";
 import { useLandingVisitorState } from "@/features/landing/visitor-state";
@@ -165,16 +167,19 @@ function SharedRecommendation({
 }
 
 function SharedDna({
+  catalog,
   link,
   visitor,
-  worksById,
 }: Readonly<{
+  catalog: CatalogV1;
   link: DnaShareLink;
   visitor: LandingVisitorState;
-  worksById: ReadonlyMap<string, Work>;
 }>) {
-  const catalog = useCatalog();
   const { getProviderCache } = usePersistence();
+  const worksById = useMemo(
+    () => new Map(catalog.works.map((work) => [work.id, work] as const)),
+    [catalog.works],
+  );
   const recommendations = useMemo(
     () =>
       link.recommendations.flatMap((recommendation) => {
@@ -321,19 +326,47 @@ function SharedDna({
   );
 }
 
+function ShareFallback() {
+  return (
+    <main
+      className="mx-auto grid w-full max-w-[var(--layout-width-library)] px-[var(--layout-page-padding)] pt-[var(--layout-page-block-start)] text-text-muted"
+      data-share-state="loading"
+    >
+      <p aria-live="polite">{strings.loading}</p>
+    </main>
+  );
+}
+
 /** The public page a Manga DNA share link opens; everything it shows comes from the URL. */
 export function DnaSharePage({ search }: Readonly<{ search: string }>) {
-  const catalog = useCatalog();
   const visitor = useLandingVisitorState();
   const link = useMemo(() => parseDnaShareLink(search), [search]);
-  const worksById = useMemo(
-    () => new Map(catalog.works.map((work) => [work.id, work] as const)),
-    [catalog.works],
-  );
-
+  const [loaded, setLoaded] = useState<{ link: DnaShareLink; catalog: CatalogV1 | null }>();
   useEffect(() => {
     recordEntrySource("share-card");
   }, []);
+  useEffect(() => {
+    if (link === null) return;
+    let active = true;
+    const workIds = [
+      ...new Set([...link.workIds, ...link.recommendations.map(({ workId }) => workId)]),
+    ];
+    void loadCatalogSelection(runtimeManifest, workIds).then(
+      ({ catalog }) => {
+        if (active) setLoaded({ link, catalog });
+      },
+      () => {
+        if (active) setLoaded({ link, catalog: null });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [link]);
+
+  const catalog = link !== null && loaded?.link === link ? loaded.catalog : undefined;
+  if (link !== null && catalog === undefined) return <ShareFallback />;
+  if (catalog === null) return <CatalogFailure />;
 
   return (
     <main
@@ -354,10 +387,10 @@ export function DnaSharePage({ search }: Readonly<{ search: string }>) {
         </p>
       </PageHeader>
 
-      {link === null ? (
+      {link === null || catalog === undefined ? (
         <ShareCta visitor={visitor} />
       ) : (
-        <SharedDna link={link} visitor={visitor} worksById={worksById} />
+        <SharedDna catalog={catalog} link={link} visitor={visitor} />
       )}
 
       <ShareFootnote />

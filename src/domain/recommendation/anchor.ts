@@ -3,7 +3,7 @@ import { REACTION_WEIGHTS } from "../profile/constants";
 import type { Reaction } from "../profile/types";
 import { CONSENSUS_BONUS_CAP, CONSENSUS_CLUSTER_THRESHOLD } from "./constants";
 import { clamp, compareFloatingPoint, compareText, meetsFloatingPointThreshold } from "./math";
-import { workSimilarity } from "./similarity";
+import { prepareWorkSimilarityScorer, workSimilarity } from "./similarity";
 import type { WorkSimilarityResult } from "./types";
 
 export type PositiveReaction = Extract<Reaction, "favorite" | "liked">;
@@ -34,7 +34,6 @@ type CandidateAnchorMatch = {
   anchor: PositiveAnchorInput;
   match: number;
   reactionWeight: number;
-  similarity: WorkSimilarityResult;
 };
 
 export type PositiveAnchorScorer = (candidate: Work) => PositiveAnchorScoreResult | null;
@@ -97,32 +96,29 @@ function sortMatchCohorts<Value>(
 function calculatePositiveAnchorScoreWithPreparedAnchors(
   candidate: Work,
   positiveAnchors: readonly PositiveAnchorInput[],
-  supporterIdsByBestAnchorId?: ReadonlyMap<string, ReadonlySet<string>>,
+  similarityScore: (left: Work, right: Work) => number,
+  supporterIdsFor?: (best: Work) => ReadonlySet<string>,
 ): PositiveAnchorScoreResult | null {
   if (positiveAnchors.length === 0) {
     return null;
   }
 
-  const candidateMatches = sortMatchCohorts(
-    positiveAnchors.map<CandidateAnchorMatch>((anchor) => {
-      const similarity = workSimilarity(candidate, anchor.work);
-      const reactionWeight = REACTION_WEIGHTS[anchor.reaction];
-      return {
-        anchor,
-        match: similarity.score * reactionWeight,
-        reactionWeight,
-        similarity,
-      };
-    }),
-    (candidateMatch) => candidateMatch.match,
-    (candidateMatch) => candidateMatch.anchor.work.id,
+  let highestMatch = -Infinity;
+  const candidateMatches = positiveAnchors.map<CandidateAnchorMatch>((anchor) => {
+    const reactionWeight = REACTION_WEIGHTS[anchor.reaction];
+    const match = similarityScore(candidate, anchor.work) * reactionWeight;
+    highestMatch = Math.max(highestMatch, match);
+    return { anchor, match, reactionWeight };
+  });
+  // Anchors are already ordered by Work ID. The first within the leader cohort wins.
+  const best = candidateMatches.find(
+    ({ match }) => compareFloatingPoint(highestMatch, match) === 0,
   );
-  const best = candidateMatches[0];
   if (best === undefined) {
     return null;
   }
 
-  const preparedSupporterIds = supporterIdsByBestAnchorId?.get(best.anchor.work.id);
+  const preparedSupporterIds = supporterIdsFor?.(best.anchor.work);
 
   const supporterMatches = sortMatchCohorts(
     candidateMatches
@@ -131,7 +127,7 @@ function calculatePositiveAnchorScoreWithPreparedAnchors(
           candidateMatch.anchor.work.id !== best.anchor.work.id &&
           (preparedSupporterIds?.has(candidateMatch.anchor.work.id) ??
             meetsFloatingPointThreshold(
-              workSimilarity(best.anchor.work, candidateMatch.anchor.work).score,
+              similarityScore(best.anchor.work, candidateMatch.anchor.work),
               CONSENSUS_CLUSTER_THRESHOLD,
             )),
       )
@@ -154,7 +150,7 @@ function calculatePositiveAnchorScoreWithPreparedAnchors(
     appliedConsensusBonus: positiveAnchorScore - best.match,
     bestAnchorId: best.anchor.work.id,
     bestAnchorReactionWeight: best.reactionWeight,
-    bestAnchorSimilarity: best.similarity,
+    bestAnchorSimilarity: workSimilarity(candidate, best.anchor.work),
     bestMatch: best.match,
     consensusBonus,
     positiveAnchorScore,
@@ -168,28 +164,31 @@ export function preparePositiveAnchorScorer(
 ): PositiveAnchorScorer {
   const positiveAnchors = normalizedAnchors(anchors);
   const supporterIdsByBestAnchorId = new Map<string, ReadonlySet<string>>();
+  const similarityScore = prepareWorkSimilarityScorer();
 
-  for (const anchor of positiveAnchors) {
+  function supporterIdsFor(best: Work) {
+    const cached = supporterIdsByBestAnchorId.get(best.id);
+    if (cached !== undefined) return cached;
     const supporterIds = new Set<string>();
-    for (const otherAnchor of positiveAnchors) {
+    for (const { work } of positiveAnchors) {
       if (
-        otherAnchor.work.id !== anchor.work.id &&
-        meetsFloatingPointThreshold(
-          workSimilarity(anchor.work, otherAnchor.work).score,
-          CONSENSUS_CLUSTER_THRESHOLD,
-        )
+        work.id !== best.id &&
+        (supporterIdsByBestAnchorId.get(work.id)?.has(best.id) ??
+          meetsFloatingPointThreshold(similarityScore(best, work), CONSENSUS_CLUSTER_THRESHOLD))
       ) {
-        supporterIds.add(otherAnchor.work.id);
+        supporterIds.add(work.id);
       }
     }
-    supporterIdsByBestAnchorId.set(anchor.work.id, supporterIds);
+    supporterIdsByBestAnchorId.set(best.id, supporterIds);
+    return supporterIds;
   }
 
   return (candidate) =>
     calculatePositiveAnchorScoreWithPreparedAnchors(
       candidate,
       positiveAnchors,
-      supporterIdsByBestAnchorId,
+      similarityScore,
+      supporterIdsFor,
     );
 }
 
@@ -197,5 +196,9 @@ export function calculatePositiveAnchorScore(
   candidate: Work,
   anchors: readonly PositiveAnchorInput[],
 ): PositiveAnchorScoreResult | null {
-  return calculatePositiveAnchorScoreWithPreparedAnchors(candidate, normalizedAnchors(anchors));
+  return calculatePositiveAnchorScoreWithPreparedAnchors(
+    candidate,
+    normalizedAnchors(anchors),
+    prepareWorkSimilarityScorer(),
+  );
 }

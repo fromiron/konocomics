@@ -4,7 +4,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { normalizeIsbn } from "@/domain/catalog/normalize";
-import type { CatalogV1 } from "@/domain/catalog/types";
+import type { CatalogV1, Volume } from "@/domain/catalog/types";
 import type { ProviderCacheRecord } from "@/infrastructure/db";
 import {
   createProviderCacheRecord,
@@ -66,11 +66,19 @@ function normalizedImageUrl(imageUrl: string | undefined) {
   return normalized === undefined || normalized === "" ? null : normalized;
 }
 
+const volumeIdIndexes = new WeakMap<readonly Volume[], Map<string, Volume>>();
+
 export function createRecommendationCoverTargets(
   catalog: CatalogV1,
   orderedWorkIds: readonly string[],
 ): RecommendationCoverTarget[] {
-  const volumesById = new Map(catalog.volumes.map((volume) => [volume.id, volume] as const));
+  if (orderedWorkIds.length === 0) return [];
+  let volumesById = volumeIdIndexes.get(catalog.volumes);
+  if (volumesById === undefined) {
+    volumesById = new Map();
+    for (const volume of catalog.volumes) volumesById.set(volume.id, volume);
+    volumeIdIndexes.set(catalog.volumes, volumesById);
+  }
   return orderedWorkIds.flatMap((workId) => {
     const representativeVolumeId = catalog.representativeVolumeByWorkId[workId];
     const volume =

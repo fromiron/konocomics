@@ -45,6 +45,7 @@ export default defineConfig({
     }),
     viteReact(),
     nitro({
+      compressPublicAssets: { gzip: true },
       routeRules: {
         "/**": { headers: securityHeaders },
         "/catalog/nodes/**": {

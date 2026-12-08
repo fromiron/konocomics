@@ -14,10 +14,12 @@ export function buildRuntimeAssets(catalog: CatalogV1, context: RecommendationCo
     catalog.works.map((work) => [work.id, createHash("sha256").update(work.id).digest("hex")]),
   );
   const volumes = new Map<string, CatalogV1["volumes"]>();
-  for (const volume of catalog.volumes)
-    volumes.set(volume.workId, [...(volumes.get(volume.workId) ?? []), volume]);
-  function emit(node: CatalogNode) {
-    const bytes = JSON.stringify(node);
+  for (const volume of catalog.volumes) {
+    const workVolumes = volumes.get(volume.workId);
+    if (workVolumes === undefined) volumes.set(volume.workId, [volume]);
+    else workVolumes.push(volume);
+  }
+  function emit(bytes: string) {
     const hash = createHash("sha256").update(bytes).digest("hex");
     assets.set(hash, bytes);
     return hash;
@@ -57,22 +59,26 @@ export function buildRuntimeAssets(catalog: CatalogV1, context: RecommendationCo
         },
       },
     };
-    if (Buffer.byteLength(JSON.stringify(leaf)) <= maxBytes) return emit(leaf);
+    const bytes = JSON.stringify(leaf);
+    if (Buffer.byteLength(bytes) <= maxBytes) return emit(bytes);
     if (works.length <= 1 || depth >= 64)
       throw new Error("Catalog work exceeds static asset size budget");
     const groups = new Map<string, Work[]>();
     for (const work of works) {
       const key = hashes.get(work.id)![depth]!;
-      groups.set(key, [...(groups.get(key) ?? []), work]);
+      const group = groups.get(key);
+      if (group === undefined) groups.set(key, [work]);
+      else group.push(work);
     }
-    return emit({
+    const directory: CatalogNode = {
       kind: "directory",
       children: Object.fromEntries(
         [...groups]
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([key, group]) => [key, split(group, depth + 1, maxBytes)]),
       ),
-    });
+    };
+    return emit(JSON.stringify(directory));
   }
   const manifest: CatalogManifest = {
     schemaVersion: 1,

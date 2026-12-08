@@ -1,6 +1,6 @@
 import type { Work } from "../catalog/types";
 import { compareFloatingPoint, compareText } from "./math";
-import { workSimilarity } from "./similarity";
+import { prepareWorkSimilarityScorer, workSimilarity } from "./similarity";
 import type { SimilarityContribution } from "./types";
 
 export type RelatedWork = Readonly<{
@@ -19,21 +19,31 @@ export function selectRelatedWorks({
 }>): readonly RelatedWork[] {
   if (!source.eligibility.recommendationEligible) return [];
 
-  return candidates
-    .flatMap<RelatedWork>((work) => {
-      if (work.id === source.id || !work.eligibility.recommendationEligible) return [];
-      const similarity = workSimilarity(source, work);
-      if (compareFloatingPoint(similarity.score, 0.5) <= 0) return [];
-      const contributions = similarity.contributions
-        .filter((entry) => entry.value > 0 && similarity.groups[entry.group].coverageScale === 1)
-        .sort(
-          (left, right) =>
-            right.value - left.value ||
-            compareText(left.group, right.group) ||
-            compareText(left.factorId, right.factorId),
-        );
-      return contributions.length === 0 ? [] : [{ work, score: similarity.score, contributions }];
-    })
-    .sort((left, right) => right.score - left.score || compareText(left.work.id, right.work.id))
-    .slice(0, 16);
+  const scoreSimilarity = prepareWorkSimilarityScorer();
+  const ranked: Pick<RelatedWork, "work" | "score">[] = [];
+  for (const work of candidates) {
+    if (work.id === source.id || !work.eligibility.recommendationEligible) continue;
+    const score = scoreSimilarity(source, work);
+    if (compareFloatingPoint(score, 0.5) > 0) ranked.push({ work, score });
+  }
+  ranked.sort(
+    (left, right) => right.score - left.score || compareText(left.work.id, right.work.id),
+  );
+
+  const result: RelatedWork[] = [];
+  for (const { work, score } of ranked) {
+    const similarity = workSimilarity(source, work);
+    const contributions = similarity.contributions
+      .filter((entry) => entry.value > 0 && similarity.groups[entry.group].coverageScale === 1)
+      .sort(
+        (left, right) =>
+          right.value - left.value ||
+          compareText(left.group, right.group) ||
+          compareText(left.factorId, right.factorId),
+      );
+    if (contributions.length === 0) continue;
+    result.push({ work, score, contributions });
+    if (result.length === 16) break;
+  }
+  return result;
 }

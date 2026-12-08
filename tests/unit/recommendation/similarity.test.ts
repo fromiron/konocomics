@@ -7,6 +7,7 @@ import {
   calculateAxisValueSimilarity,
   calculateGenreGroupSimilarity,
   calculateThemeGroupSimilarity,
+  prepareWorkSimilarityScorer,
   workSimilarity,
 } from "@/domain/recommendation/similarity";
 import { createTestAxes, createTestWork } from "../../helpers/catalog";
@@ -20,6 +21,36 @@ function uniformAxes(value: ScaleValue, confidence = 1) {
 }
 
 describe("recommendation similarity", () => {
+  it("keeps the ranking score identical to the evidence score with sparse and weighted factors", () => {
+    const left = createTestWork({
+      genres: ["fantasy", "fantasy", "action"],
+      themes: [{ id: "adventure", centrality: 2, confidence: 0.8 }],
+      axes: createTestAxes({
+        motionImpact: { state: "notApplicable" },
+        darkness: { state: "known", value: 0, confidence: 0.33 },
+      }),
+    });
+    const right = createTestWork({
+      genres: ["action", "sports"],
+      themes: [
+        { id: "adventure", centrality: 1, confidence: 0.7 },
+        { id: "cooking", centrality: 2, confidence: 0.9 },
+      ],
+      axes: createTestAxes({
+        artDensity: { state: "unknown" },
+        darkness: { state: "known", value: 2, confidence: 0.8 },
+      }),
+    });
+    const score = prepareWorkSimilarityScorer();
+    for (const [a, b] of [
+      [left, right],
+      [right, left],
+      [left, left],
+    ] as const) {
+      expect(score(a, b)).toBe(workSimilarity(a, b).score);
+    }
+  });
+
   it("uses linear distance except for the three presence-sensitive axes", () => {
     expect(calculateAxisValueSimilarity("pacing", 0, 1)).toBe(0.75);
     for (const axisId of ["darkness", "mentalStress", "romance"] as const) {
