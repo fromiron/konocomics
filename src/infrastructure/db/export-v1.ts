@@ -75,7 +75,7 @@ export type ImportPreviewV1 = Readonly<{
   profileState: ImportedProfileState;
 }>;
 
-export type RuntimeMetaV2 = Readonly<{
+export type RuntimeMeta = Readonly<{
   schemaVersion: typeof DATABASE_SCHEMA_VERSION;
   catalogVersion: string;
 }>;
@@ -91,7 +91,7 @@ export type DataStoreCounts = Readonly<{
 
 export type DataMutationReadback = Readonly<{
   counts: DataStoreCounts;
-  meta: RuntimeMetaV2;
+  meta: RuntimeMeta;
 }>;
 
 export type DataMutationResult =
@@ -270,7 +270,7 @@ export function parseCurrentCatalogIdentity(value: CurrentCatalogIdentity): Curr
   };
 }
 
-export function runtimeMetaV2(catalogVersion: string): RuntimeMetaV2 {
+export function createRuntimeMeta(catalogVersion: string): RuntimeMeta {
   return {
     schemaVersion: DATABASE_SCHEMA_VERSION,
     catalogVersion: z.string().trim().min(1).parse(catalogVersion),

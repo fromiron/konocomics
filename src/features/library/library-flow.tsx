@@ -6,6 +6,10 @@ import type { ExternalWorkId } from "@/domain/catalog/external-work";
 import type { Work } from "@/domain/catalog/types";
 import type { ReadingState, UserWorkRecord } from "@/domain/profile/types";
 import { useCatalog } from "@/features/catalog/catalog-provider";
+import {
+  lookupPopularCatalog,
+  type PopularBookIdentity,
+} from "@/features/discovery/popular-catalog";
 import { PopularWorkDiscovery } from "@/features/discovery/popular-work-discovery";
 import {
   createRecommendationCoverTargets,
@@ -55,6 +59,11 @@ export function LibraryFlow({
   onViewChange?: (view: "list" | "grid") => void;
 }> = {}) {
   const catalog = useCatalog();
+  const lookup = useCallback(
+    async (items: readonly PopularBookIdentity[], ids: readonly string[]) =>
+      lookupPopularCatalog(catalog, items, ids),
+    [catalog],
+  );
   const [searchWorkIds, setSearchWorkIds] = useState<readonly string[]>([]);
   const [pageWorkIds, setPageWorkIds] = useState<readonly string[]>([]);
   const {
@@ -130,7 +139,7 @@ export function LibraryFlow({
       addCatalogWork={addCatalogWork}
       addExternalWork={addExternalWork}
       catalog={catalog}
-      discoveryContent={<PopularWorkDiscovery embedded />}
+      discoveryContent={<PopularWorkDiscovery lookup={lookup} embedded />}
       catalogCoverUrls={coverUrls}
       externalWorks={externalWorks}
       onCatalogCoverVisible={requestCover}

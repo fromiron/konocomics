@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 import catalogJson from "@/data/generated/catalog-v1.json" with { type: "json" };
+import { DATABASE_SCHEMA_V2 } from "@/infrastructure/db/database";
 
 type StoredUserWork = {
   workId: string;
@@ -142,6 +143,35 @@ async function readProductState(page: Page): Promise<ProductState> {
   });
 }
 
+/** Open the previous app's schema on a fresh origin before navigating to the current app. */
+async function seedVersionTwo(page: Page, state: ProductState) {
+  await page.route("**/legacy-storage-fixture", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>Legacy storage fixture</title>" }),
+  );
+  await page.goto("/legacy-storage-fixture");
+  await page.evaluate(
+    ({ schema, state }) =>
+      new Promise<void>((resolve, reject) => {
+        // Dexie maps its schema version to ten times that version in native IndexedDB.
+        const open = indexedDB.open("konocomics", 20);
+        open.onerror = () => reject(open.error);
+        open.onupgradeneeded = () => {
+          for (const name of Object.keys(schema) as (keyof typeof schema)[]) {
+            const [keyPath, ...indexes] = schema[name].split(", ");
+            const store = open.result.createObjectStore(name, { keyPath });
+            for (const index of indexes) store.createIndex(index, index);
+            for (const row of state[name]) store.add(row);
+          }
+        };
+        open.onsuccess = () => {
+          open.result.close();
+          resolve();
+        };
+      }),
+    { schema: DATABASE_SCHEMA_V2, state },
+  );
+}
+
 async function readStoredRecord<Store extends "userWorks" | "profile">(
   page: Page,
   store: Store,
@@ -191,7 +221,7 @@ function profileValues(state: ProductState) {
 function expectCurrentRuntimeMeta(state: ProductState, catalogVersion: string) {
   expect(Object.fromEntries(state.meta.map((entry) => [entry.key, entry.value]))).toEqual({
     catalogVersion,
-    schemaVersion: 2,
+    schemaVersion: 3,
   });
 }
 
@@ -1731,15 +1761,12 @@ test.describe("Slice 7 recommendation journeys", () => {
     await expect(update).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 1, name: "あなたへのおすすめ" })).toBeFocused();
     await expect(page.locator(`li[data-recommendation-work-id='${removedWorkId}']`)).toHaveCount(0);
-    const displayedHash = await page
-      .locator("main[data-recommendation-input-hash]")
-      .getAttribute("data-recommendation-input-hash");
-    const state = await readProductState(page);
-    const currentCache = state.recommendationCache.find(
-      (record) => record.inputHash === displayedHash,
-    );
-    expect(currentCache).toBeTruthy();
-    expect(currentCache?.plan.some((entry) => entry.workId === removedWorkId)).toBe(false);
+    expect((await readProductState(page)).recommendationCache).toEqual([]);
+    await expect(
+      page.locator(
+        `[data-recommendation-shelf-card][id='recommendation-shelf-work-${removedWorkId}']`,
+      ),
+    ).toHaveCount(0);
 
     const updatedIds = await recommendationIds(page);
     await page.reload();
@@ -2592,6 +2619,11 @@ test.describe("Slice 10 data-sovereignty journey", () => {
       page.locator("li[data-recommendation-work-id]:not([data-carousel-clone])"),
     ).toHaveCount(10);
 
+    const beforePolicyHash = await page
+      .locator("main[data-recommendation-input-hash]")
+      .getAttribute("data-recommendation-input-hash");
+    expect(beforePolicyHash).toMatch(/^[a-f0-9]{64}$/u);
+
     await page.goto("/library");
     const externalSearch = await openLibrarySearch(page, externalTitle);
     await expect(externalSearch.getByText("カタログ内では見つかりませんでした。")).toBeVisible();
@@ -2690,9 +2722,8 @@ test.describe("Slice 10 data-sovereignty journey", () => {
     expect(initialState.userWorks).toHaveLength(9);
     expect(initialState.externalWorks).toHaveLength(1);
     expect(initialState.onboardingDraft).toEqual([]);
-    expect(initialState.recommendationCache.length).toBeGreaterThan(0);
+    expect(initialState.recommendationCache).toEqual([]);
     expect(initialState.providerCache.length).toBeGreaterThan(0);
-    const initialCacheHashes = initialState.recommendationCache.map((record) => record.inputHash);
     const exported = await downloadExport(page);
     expect(Object.keys(exported.file).sort()).toEqual([
       "catalogVersion",
@@ -2775,14 +2806,9 @@ test.describe("Slice 10 data-sovereignty journey", () => {
       .locator("main[data-recommendation-input-hash]")
       .getAttribute("data-recommendation-input-hash");
     if (recomputedHash === null) throw new Error("The recomputed recommendation hash is missing");
-    await expect
-      .poll(async () =>
-        (await readProductState(page)).recommendationCache.some(
-          (record) => record.inputHash === recomputedHash,
-        ),
-      )
-      .toBe(true);
-    expect(initialCacheHashes).not.toContain(recomputedHash);
+    expect(recomputedHash).toMatch(/^[a-f0-9]{64}$/u);
+    expect(recomputedHash).not.toBe(beforePolicyHash);
+    expect((await readProductState(page)).recommendationCache).toEqual([]);
 
     await page.goto("/library");
     await page.getByRole("tab", { name: "読んだ" }).click();
@@ -2886,8 +2912,37 @@ test.describe("Slice 10 data-sovereignty journey", () => {
     });
     try {
       const preProfilePage = await preProfileContext.newPage();
-      await preProfilePage.goto("/");
-      await expect(preProfilePage.locator('main[data-landing-state="introduction"]')).toBeVisible();
+      const legacy: ProductState = {
+        ...initialState,
+        recommendationCache: ["a", "b"].map((key) => ({
+          inputHash: key.repeat(64),
+          plan: [{ workId: "old-recommendation" }],
+        })),
+        onboardingDraft: [
+          {
+            id: "current",
+            mode: "add",
+            step: 1,
+            positiveEntries: [],
+            negativeEntries: [],
+            updatedAt: exported.file.exportedAt,
+          },
+        ],
+        meta: [
+          { key: "catalogVersion", value: exported.file.catalogVersion },
+          { key: "schemaVersion", value: 2 },
+        ],
+      };
+      await seedVersionTwo(preProfilePage, legacy);
+      await preProfilePage.goto("/settings");
+      await expect
+        .poll(() => readProductState(preProfilePage))
+        .toEqual({
+          ...legacy,
+          recommendationCache: [],
+          meta: [legacy.meta[0], { key: "schemaVersion", value: 3 }],
+        });
+      await deleteAllDataThroughSettings(preProfilePage);
       await preProfilePage
         .getByRole("link", { name: "好きなマンガから始める", exact: true })
         .first()

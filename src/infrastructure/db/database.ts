@@ -9,7 +9,6 @@ import {
   type MetaRecord,
   type ProfileRecord,
   type ProviderCacheRecord,
-  type RecommendationCacheRecord,
 } from "./records";
 
 export { DATABASE_SCHEMA_VERSION } from "./records";
@@ -36,13 +35,17 @@ export class KonocomicsDatabase extends Dexie {
   externalWorks!: Table<ExternalWorkRecord, string>;
   profile!: Table<ProfileRecord, ProfileRecord["key"]>;
   onboardingDraft!: Table<OnboardingDraft, "current">;
-  recommendationCache!: Table<RecommendationCacheRecord, string>;
+  // Legacy store retained for seven-store Import and deletion readback.
+  recommendationCache!: Table<unknown, string>;
   providerCache!: Table<ProviderCacheRecord, string>;
   meta!: Table<MetaRecord, MetaRecord["key"]>;
 
   constructor(name = DATABASE_NAME) {
     super(name);
     this.version(1).stores(DATABASE_SCHEMA_V1);
-    this.version(DATABASE_SCHEMA_VERSION).stores(DATABASE_SCHEMA_V2);
+    this.version(2).stores(DATABASE_SCHEMA_V2);
+    this.version(DATABASE_SCHEMA_VERSION)
+      .stores(DATABASE_SCHEMA_V2)
+      .upgrade((transaction) => transaction.table("recommendationCache").clear());
   }
 }

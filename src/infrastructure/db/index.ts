@@ -13,7 +13,7 @@ export type {
   MinimalPlannedRemovalResult,
 } from "./backend";
 export { UserWorkConflictError } from "./backend";
-export type { ExternalWorkRecord, ProviderCacheRecord, RecommendationCacheRecord } from "./records";
+export type { ExternalWorkRecord, ProviderCacheRecord } from "./records";
 export {
   DataSnapshotUnavailableError,
   DataTransferError,
@@ -36,7 +36,7 @@ export type {
   ExportProfileV1,
   ImportedProfileState,
   ImportPreviewV1,
-  RuntimeMetaV2,
+  RuntimeMeta,
   UserDataSnapshot,
 } from "./export-v1";
 export {

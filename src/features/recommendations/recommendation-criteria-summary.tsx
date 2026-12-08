@@ -2,14 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
 import { useId, useState } from "react";
 
-import { createRecommendationInputProjection } from "@/domain/recommendation/input-hash";
-import type { RecommendationInput } from "@/domain/recommendation/types";
+import type { RecommendationScreenProfile } from "./recommendation-plan-worker-protocol";
 import { recommendationStrings } from "@/lib/strings";
 
 type RecommendationCriteriaSummaryProps = Readonly<{
   recordCount: number;
   totalRecordCount: number;
-  input?: RecommendationInput | null;
+  counts?: Pick<RecommendationScreenProfile, "negativeWorkCount" | "excludedWorkCount">;
   adjustmentLabels?: readonly string[];
   preferenceLabels: readonly string[];
 }>;
@@ -25,12 +24,11 @@ export function RecommendationCriteriaSummary({
   preferenceLabels,
   recordCount,
   totalRecordCount,
-  input,
+  counts,
 }: RecommendationCriteriaSummaryProps) {
   const detailsId = useId();
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const projection = input == null ? null : createRecommendationInputProjection(input);
-  const hasDetails = projection !== null || adjustmentLabels.length > 0;
+  const hasDetails = counts !== undefined || adjustmentLabels.length > 0;
   return (
     <section
       aria-label={recommendationStrings.criteria.heading}
@@ -75,15 +73,12 @@ export function RecommendationCriteriaSummary({
           hidden={!detailsOpen}
           id={detailsId}
         >
-          {projection === null ? null : (
+          {counts === undefined ? null : (
             <p className="text-[length:var(--text-caption-size)] leading-[var(--line-height-body)] text-text-muted">
               {recommendationStrings.criteria.counts(
                 totalRecordCount,
-                new Set(projection.negativeRecords.map((record) => record.workId)).size,
-                new Set([
-                  ...projection.anchors.map((anchor) => anchor.workId),
-                  ...projection.eligibilityExclusions,
-                ]).size,
+                counts.negativeWorkCount,
+                counts.excludedWorkCount,
               )}
             </p>
           )}

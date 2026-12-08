@@ -80,12 +80,33 @@ export function buildRuntimeAssets(catalog: CatalogV1, context: RecommendationCo
     };
     return emit(JSON.stringify(directory));
   }
+  // Route guards only need to confirm five IDs. Keep those lookups independent of work data.
+  const eligibleBuckets = new Map<string, string[]>();
+  for (const work of catalog.works) {
+    if (!work.eligibility.recommendationEligible) continue;
+    const prefix = hashes.get(work.id)![0]!;
+    const bucket = eligibleBuckets.get(prefix);
+    if (bucket) bucket.push(work.id);
+    else eligibleBuckets.set(prefix, [work.id]);
+  }
+  const eligibilityDirectory: CatalogNode = {
+    kind: "directory",
+    children: Object.fromEntries(
+      [...eligibleBuckets]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([prefix, workIds]) => [
+          prefix,
+          emit(JSON.stringify({ kind: "eligibility", workIds } satisfies CatalogNode)),
+        ]),
+    ),
+  };
   const manifest: CatalogManifest = {
     schemaVersion: 1,
     catalogVersion: catalog.catalogVersion,
     workCount: catalog.works.length,
     catalogAverageRating: context.marketSnapshot.catalogAverageRating,
     root: split(catalog.works, 0, CATALOG_LEAF_MAX_BYTES),
+    eligibilityRoot: emit(JSON.stringify(eligibilityDirectory)),
     recommendationRoot: split(catalog.works, 0, RECOMMENDATION_LEAF_MAX_BYTES),
   };
   return { manifest, assets };

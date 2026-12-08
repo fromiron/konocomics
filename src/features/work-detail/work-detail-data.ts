@@ -1,4 +1,4 @@
-import { normalizeCreator } from "@/domain/catalog/normalize";
+import { normalizeCreator } from "../../domain/catalog/normalize";
 import type { CatalogV1, Volume, Work } from "@/domain/catalog/types";
 import type { ProviderCacheState } from "@/infrastructure/rakuten";
 import type { TasteRecommendationExplanation } from "@/domain/explanation";

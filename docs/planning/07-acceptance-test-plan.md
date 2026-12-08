@@ -47,7 +47,7 @@
 ## 3. Catalog·데이터 유닛 테스트
 
 - zod 스키마 라운드트립(catalog JSON, Export v1, Rakuten 응답 축소형).
-- 추천용 `/catalog/catalog-v1.<catalogVersion>.json`은 bundled Catalog와 byte·strict schema·semantic validation·DNA·추천 plan이 동일하다. recommendation context도 같은 catalogVersion의 versioned public JSON으로 생성한다. client provider는 같은 탭에서 strict 검증된 bundled/public Catalog가 exact identity와 맞으면 그 객체를 재사용하고 context만 요청하며, 없으면 두 자산을 동시에 요청한다. 두 자산의 exact URL, HTTP/JSON/schema/version/workIds mismatch, 실제 retry, abort와 late stale completion 차단을 검증한다. root는 생성된 identity projection만 공유하고 cache miss에서만 Catalog preload하며 작품 상세 prerender를 유지한다. 공통 shell/랜딩/settings는 full Catalog client import가 없고 onboarding/DNA/Library/Catalog 상세만 bundled provider를 갖는 route source 계약을 고정한다.
+- versioned public Catalog·context와 Worker용 정적 트리에서 동일한 Catalog·추천 결과를 얻는다. 누락·손상된 정적 자산은 오류로 처리하며 재시도할 수 있다. 공통 셸·추천·작품 상세의 초기 client 의존성에서 전체 Catalog 번들을 제외한다. 알려진 작품은 해당 작품의 데이터로 prerender하며 unknown ID는 404다.
 - 일본어 정규화 골든 케이스(NFKC·가나·전각/반각·권수 토큰 10례 이상).
 - Art 4축이 모두 `unknown`인 Work도 다른 네 필수 그룹을 충족하면 `recommendationEligible`을 통과한다. 커뮤니티 근거의 Art는 이미지 manifest 없이 허용하고, publisher/manual 이미지 근거의 known Art는 기존 manifest·표본·맥락 검사를 그대로 통과해야 한다.
 - Export→Import 라운드트립: 임의 사용자 상태 생성 → export → import → userWorks/externalWorks/profile/draft 동등, cache empty와 current runtime meta 확인.
@@ -55,7 +55,7 @@
 - 독서 상태 보존(2026-10-09 #60): `reading` record는 저장 read·Export v1 Import preview·Library `?state=reading`에서 그대로 보존하며 progress·reaction도 유지한다. 기존 completed는 재분류하지 않는다. 과거 미확인 온보딩 draft 완료 거부·선택 시 기본 読んだ(2026-11-11)와 작품별 읽는중/읽음 변경·과거 planned 초안의 미확인 복원·기존 4개+신규 1개를 검증한다.
 - providerCache TTL: 주입 시간 기준 가격·재고 24시간 / 기타 metadata 90일의 직전·정확 경계, 상업 필드만 먼저 숨기는 상태, legacy 단일 `expiresAt` cache miss.
 - 추천 표지 resolver: 표시 순 representative ISBN registry, 첫 `target[0]` metadata만 자동 시작, 후속 target은 `CoverImage` viewport 진입 요청 뒤 시작, 전체 최대 4개 동시 처리와 결과별 commit(실제 이미지 load/error는 기다리지 않음), 동일 target 중복 수요 dedupe, fresh exact-workId/no-image와 실패 결과 terminal, expired·mismatch·miss 갱신+저장 readback, stale generation 차단, generation 전환 동안 가시성 수요와 survivor URL 보존. normalized ISBN 동시 요청은 한 provider 호출에 합류한다.
-- 추천 계산 Worker client: 첫 요청만 `catalog + context`를 포함하고 이후 요청은 동적 입력만 보내며 request ID로 응답을 연결한다. crash·message 실패는 pending 요청 전체를 reject하고 Worker를 reset하며 다음 요청은 정적 입력부터 다시 시작한다. Worker API 부재 환경은 같은 순수 추천 함수 fallback을 사용한다.
+- 추천 Worker가 전체 Catalog를 읽고 정렬한다. 화면에는 현재 선반과 미리보기의 작품·근거만 반환한다. 장르·무드·피드백·되돌리기 결과를 기존 전체 plan 기준과 대조한다. 요청 ID·중단·재시도와 오래된 응답 차단을 검증한다. 실제 브라우저에서 입력을 바꾸어도 `recommendationCache`는 비어 있고 v2→v3 업그레이드는 기존 추천 결과만 제거한다.
 - TanStack Start server route: 기존 URL의 쿼리 검증 400, App ID·Access Key 비노출, 필드 축소, `_ex=600x600` 재작성, cache header, 타임아웃→502, 자동 재시도 0회.
 
 ### Slice 10 데이터 주권·호환 프로필 추가 계약

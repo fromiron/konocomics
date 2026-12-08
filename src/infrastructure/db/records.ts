@@ -1,8 +1,3 @@
-import type { RecommendationPlanEntry } from "@/domain/recommendation/types";
-import type {
-  RECOMMENDATION_CACHE_SCHEMA_VERSION,
-  RECOMMENDATION_ENGINE_VERSION,
-} from "@/domain/recommendation/input-hash";
 import type {
   ProfileAdjustments,
   RecommendationPolicies,
@@ -10,7 +5,7 @@ import type {
 } from "@/domain/profile/types";
 import type { ExternalWorkId } from "@/domain/catalog/external-work";
 
-export const DATABASE_SCHEMA_VERSION = 2 as const;
+export const DATABASE_SCHEMA_VERSION = 3 as const;
 
 export type ExternalWorkRecord = {
   id: ExternalWorkId;
@@ -26,14 +21,6 @@ export type ProfileRecord =
   | { key: "adjustments"; value: ProfileAdjustments }
   | { key: "policies"; value: RecommendationPolicies }
   | { key: "onboardingCompletedAt"; value: string };
-
-export type RecommendationCacheRecord = {
-  schemaVersion: typeof RECOMMENDATION_CACHE_SCHEMA_VERSION;
-  engineVersion: typeof RECOMMENDATION_ENGINE_VERSION;
-  inputHash: string;
-  plan: RecommendationPlanEntry[];
-  computedAt: string;
-};
 
 export type ProviderCacheRecord = {
   workId: string;
@@ -56,4 +43,5 @@ export type ProviderCacheRecord = {
 };
 
 export type MetaRecord =
-  { key: "schemaVersion"; value: 1 | 2 } | { key: "catalogVersion"; value: string };
+  | { key: "schemaVersion"; value: 1 | 2 | typeof DATABASE_SCHEMA_VERSION }
+  | { key: "catalogVersion"; value: string };

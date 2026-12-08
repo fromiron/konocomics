@@ -2,11 +2,11 @@ import { Link } from "@tanstack/react-router";
 
 import { DiscoveryCard } from "@/components/media/discovery-card";
 import { MediaShelf } from "@/components/media/media-shelf";
-import type { ContrastingWork } from "@/domain/recommendation/contrast";
+import type { ContrastCard } from "./detail-asset";
 import { workDetailStrings } from "@/lib/strings";
 
 type WorkContrastProps = Readonly<{
-  entries: readonly ContrastingWork[];
+  entries: readonly ContrastCard[];
   coverUrls: ReadonlyMap<string, string | null>;
   onCoverVisible(workId: string): void;
 }>;
@@ -22,10 +22,8 @@ export function WorkContrastSection({ entries, coverUrls, onCoverVisible }: Work
       title={strings.heading}
       trackClassName="!pb-[var(--space-1)]"
     >
-      {entries.map(({ work, contributions }) => {
-        const lead = contributions[0];
-        if (lead === undefined) return null;
-        const reason = strings.differences[lead.axisId][lead.direction];
+      {entries.map((work) => {
+        const reason = strings.differences[work.axisId][work.direction];
         return (
           <DiscoveryCard
             action={

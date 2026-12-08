@@ -13,13 +13,14 @@ export type RelatedWork = Readonly<{
 export function selectRelatedWorks({
   source,
   candidates,
+  kernel = createSimilarityKernel(),
 }: Readonly<{
   source: Work;
   candidates: readonly Work[];
+  kernel?: ReturnType<typeof createSimilarityKernel>;
 }>): readonly RelatedWork[] {
   if (!source.eligibility.recommendationEligible) return [];
 
-  const kernel = createSimilarityKernel();
   const compiledSource = kernel.compile(source);
   const ranked: Pick<RelatedWork, "work" | "score">[] = [];
   for (const work of candidates) {

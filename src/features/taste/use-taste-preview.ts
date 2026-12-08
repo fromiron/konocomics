@@ -4,7 +4,7 @@ import type {
   RecommendationPolicies,
   UserWorkRecord,
 } from "@/domain/profile/types";
-import { RecommendationPlanWorkerClient } from "@/features/recommendations/recommendation-plan-worker-client";
+import { sessionRecommendationWorker } from "@/features/recommendations/session-plan";
 import type { TastePreviewResult } from "@/features/recommendations/recommendation-plan-worker-protocol";
 import { runtimeManifest } from "@/features/catalog/runtime-manifest";
 
@@ -15,14 +15,13 @@ export function useTastePreview(
   baseline: ProfileAdjustments | null,
   policies: RecommendationPolicies | undefined,
 ) {
-  const [client] = useState(() => new RecommendationPlanWorkerClient());
+  const [client] = useState(sessionRecommendationWorker);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<State>({ key: "", result: null, error: false });
   const key = useMemo(
     () => JSON.stringify({ records, adjustments, baseline, policies, attempt }),
     [records, adjustments, baseline, policies, attempt],
   );
-  useEffect(() => () => client.terminate(), [client]);
   useEffect(() => {
     if (baseline === null || policies === undefined) return;
     let active = true;

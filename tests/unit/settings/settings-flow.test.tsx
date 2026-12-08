@@ -130,7 +130,7 @@ const appliedResult = {
       recommendationCache: 0,
       providerCache: 0,
     },
-    meta: { schemaVersion: 2 as const, catalogVersion: catalog.catalogVersion },
+    meta: { schemaVersion: 3 as const, catalogVersion: catalog.catalogVersion },
   },
 };
 

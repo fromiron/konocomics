@@ -14,9 +14,8 @@ import { Dialog, DialogContent } from "@/components/design-system/dialog";
 import { stripVolumeAndEditionTokens } from "@/domain/catalog/normalize";
 import type { Work } from "@/domain/catalog/types";
 import type { UserWorkRecord } from "@/domain/profile/types";
-import { useCatalog } from "@/features/catalog/catalog-provider";
 import { LibraryRecordEditor } from "@/features/library/record-editor";
-import { catalogWorkForRakutenItem } from "@/features/library/search";
+import type { PopularBookIdentity, PopularCatalogMatches } from "./popular-catalog";
 import {
   createPlannedExternalWorkRecord,
   usePersistence,
@@ -52,14 +51,22 @@ function wasDismissed() {
 
 type Selection = Readonly<{
   item: RakutenBookItem;
-  work?: Work;
+  work?: Pick<Work, "id" | "title">;
   external?: ExternalWorkRecord;
   record: UserWorkRecord;
   mode: "preview" | "record";
 }>;
 
-export function PopularWorkDiscovery({ embedded = false }: Readonly<{ embedded?: boolean }>) {
-  const catalog = useCatalog();
+export function PopularWorkDiscovery({
+  embedded = false,
+  lookup,
+}: Readonly<{
+  embedded?: boolean;
+  lookup: (
+    items: readonly PopularBookIdentity[],
+    recordedWorkIds: readonly string[],
+  ) => Promise<PopularCatalogMatches>;
+}>) {
   const {
     userWorks,
     externalWorks,
@@ -73,8 +80,13 @@ export function PopularWorkDiscovery({ embedded = false }: Readonly<{ embedded?:
   const [notice, setNotice] = useState<SnackbarNotice>();
   const noticeId = useRef(0);
   const [items, setItems] = useState<readonly RakutenBookItem[]>([]);
+  const recordedIds = useMemo(() => userWorks?.map((work) => work.workId), [userWorks]);
+  const [list, setList] = useState<{ ids: readonly string[]; catalog: PopularCatalogMatches }>();
   const [dismissed, setDismissed] = useState(wasDismissed);
-  const [resolved, setResolved] = useState<Readonly<{ isbn: string; item: RakutenBookItem }>>();
+  const [resolved, setResolved] =
+    useState<
+      Readonly<{ candidate: RakutenBookItem; item: RakutenBookItem; work?: Selection["work"] }>
+    >();
   const [selection, setSelection] = useState<Selection | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<Readonly<{ error: boolean; text: string }>>();
@@ -85,25 +97,18 @@ export function PopularWorkDiscovery({ embedded = false }: Readonly<{ embedded?:
   const id = useId();
   const candidate = useMemo(
     () =>
-      userWorks === undefined || externalWorks === undefined
+      list === undefined || list.ids !== recordedIds || externalWorks === undefined
         ? undefined
-        : selectPopularWork(
-            items.filter(
-              (entry) =>
-                !answered.includes(catalogWorkForRakutenItem(catalog, entry)?.id ?? entry.isbn),
-            ),
-            catalog,
-            userWorks,
-            externalWorks,
-          ),
-    [answered, catalog, externalWorks, items, userWorks],
+        : selectPopularWork(items, list.catalog, externalWorks, answered),
+    [answered, externalWorks, items, list, recordedIds],
   );
   useEffect(() => {
     const sync = () => setAnswered(answeredWorks());
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
-  const item = resolved?.isbn === candidate?.isbn ? resolved?.item : undefined;
+  const current = resolved?.candidate === candidate ? resolved : undefined;
+  const item = current?.item;
 
   useEffect(() => {
     if (dismissed) return;
@@ -119,17 +124,36 @@ export function PopularWorkDiscovery({ embedded = false }: Readonly<{ embedded?:
   }, [dismissed]);
 
   useEffect(() => {
-    if (candidate === undefined || dismissed) return;
+    if (dismissed || items.length === 0 || recordedIds === undefined) return;
     let active = true;
-    void resolvePopularWork(candidate)
-      .catch(() => candidate)
-      .then((next) => {
-        if (active) setResolved({ isbn: candidate.isbn, item: next });
-      });
+    const identities = items.map(({ isbn, title, author }) => ({ isbn, title, author }));
+    void lookup(identities, recordedIds)
+      .then((catalog) => {
+        if (active) setList({ ids: recordedIds, catalog });
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
-  }, [candidate, dismissed]);
+  }, [dismissed, items, lookup, recordedIds]);
+
+  useEffect(() => {
+    if (candidate === undefined || list === undefined || dismissed) return;
+    let active = true;
+    void resolvePopularWork(candidate)
+      .catch(() => candidate)
+      .then(async (item) => {
+        if (!active) return;
+        const { isbn, title, author } = item;
+        const { matches } =
+          candidate.isbn === isbn ? list.catalog : await lookup([{ isbn, title, author }], []);
+        if (active) setResolved({ candidate, item, work: matches[item.isbn] });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [candidate, dismissed, list, lookup]);
 
   useEffect(() => {
     if (!embedded) return;
@@ -154,7 +178,7 @@ export function PopularWorkDiscovery({ embedded = false }: Readonly<{ embedded?:
         ...new Set([
           ...answeredWorks(),
           ...answered,
-          catalogWorkForRakutenItem(catalog, candidate)?.id ?? candidate.isbn,
+          list?.catalog.matches[candidate.isbn]?.id ?? candidate.isbn,
         ]),
       ].slice(-1000);
       setAnswered(next);
@@ -191,7 +215,7 @@ export function PopularWorkDiscovery({ embedded = false }: Readonly<{ embedded?:
     setBusy(true);
     setMessage(undefined);
     try {
-      const work = catalogWorkForRakutenItem(catalog, item);
+      const work = current?.work;
       const updatedAt = new Date().toISOString();
       let external: ExternalWorkRecord | undefined;
       let record: UserWorkRecord;
@@ -385,10 +409,7 @@ export function PopularWorkDiscovery({ embedded = false }: Readonly<{ embedded?:
   )
     return null;
   const title =
-    item === undefined
-      ? ""
-      : (catalogWorkForRakutenItem(catalog, item)?.title ??
-        stripVolumeAndEditionTokens(item.title));
+    item === undefined ? "" : (current?.work?.title ?? stripVolumeAndEditionTokens(item.title));
   return (
     <div
       className={cn("popular-work-discovery", !embedded && "mt-[var(--space-shelf-group)]")}

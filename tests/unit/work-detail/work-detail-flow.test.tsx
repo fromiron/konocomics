@@ -22,7 +22,10 @@ import type * as PersistenceModule from "@/infrastructure/db";
 import { recommendationContextSchema } from "@/domain/recommendation/context-schema";
 import { scoreWorkCompatibility } from "@/domain/recommendation/rank";
 import { selectRelatedWorks } from "@/domain/recommendation/related";
-import { CatalogProvider } from "@/features/catalog/catalog-provider";
+import { createWorkDetailBuilder } from "../../../scripts/catalog/work-detail-assets";
+import { combineCatalogLeaves } from "@/features/catalog/catalog-assets";
+import { runtimeManifest } from "@/features/catalog/runtime-manifest";
+import type { CatalogV1 } from "@/domain/catalog/types";
 import { WorkDetailFlow } from "@/features/work-detail/work-detail-flow";
 import type { ProviderCacheRecord } from "@/infrastructure/db";
 import type * as RakutenExports from "@/infrastructure/rakuten";
@@ -146,12 +149,24 @@ function providerCacheRecord(options: {
   };
 }
 
+const buildDetail = createWorkDetailBuilder(catalog, recommendationContext);
+function detailElement(workId: string, fixture: CatalogV1 = catalog) {
+  const built = (
+    fixture === catalog ? buildDetail : createWorkDetailBuilder(fixture, recommendationContext)
+  )(workId);
+  if (!built) throw new Error("Missing test work");
+  const personal =
+    testState.userWorks === undefined
+      ? null
+      : combineCatalogLeaves(
+          runtimeManifest,
+          [{ kind: "leaf", catalog: fixture, context: recommendationContext }],
+          new Set(testState.userWorks.map((r) => r.workId)),
+        );
+  return <WorkDetailFlow detail={built.detail} personal={personal} personalError={false} />;
+}
 function renderDetail(workId = target.id) {
-  return render(
-    <CatalogProvider catalog={catalog}>
-      <WorkDetailFlow workId={workId} />
-    </CatalogProvider>,
-  );
+  return render(detailElement(workId));
 }
 
 function finishPageEntry(element: Element) {
@@ -303,12 +318,7 @@ describe("WorkDetailFlow", () => {
       expect(within(link).getByText(reason)).toBeTruthy();
     }
 
-    const rerender = () =>
-      view.rerender(
-        <CatalogProvider catalog={catalog}>
-          <WorkDetailFlow workId={source.id} />
-        </CatalogProvider>,
-      );
+    const rerender = () => view.rerender(detailElement(source.id));
     testState.status = { state: "ready", mode: "indexeddb", warning: null };
     testState.userWorks = [];
     rerender();
@@ -402,11 +412,7 @@ describe("WorkDetailFlow", () => {
     if (completed === undefined) throw new Error("Expected the reading state to be saved");
     expect(completed).toMatchObject({ readingState: "completed", reaction: "disliked" });
     testState.userWorks = [completed];
-    view.rerender(
-      <CatalogProvider catalog={catalog}>
-        <WorkDetailFlow workId="monster" />
-      </CatalogProvider>,
-    );
+    view.rerender(detailElement("monster"));
     const reactions = await screen.findByRole("group", {
       name: workDetailStrings.state.reactionGroup,
     });
@@ -514,11 +520,7 @@ describe("WorkDetailFlow", () => {
       if (saved === undefined) throw new Error("Expected the changed reading state");
       expect(saved).toMatchObject({ readingState, reaction: "liked", progress: record.progress });
       testState.userWorks = [saved];
-      view.rerender(
-        <CatalogProvider catalog={catalog}>
-          <WorkDetailFlow workId={target.id} />
-        </CatalogProvider>,
-      );
+      view.rerender(detailElement(target.id));
       expect(
         screen.queryByRole("group", { name: workDetailStrings.state.reactionGroup }),
       ).toBeNull();
@@ -532,11 +534,7 @@ describe("WorkDetailFlow", () => {
       const returned = testState.saveUserWork.mock.calls.at(-1)?.[0];
       if (returned === undefined) throw new Error("Expected the restored completed state");
       testState.userWorks = [returned];
-      view.rerender(
-        <CatalogProvider catalog={catalog}>
-          <WorkDetailFlow workId={target.id} />
-        </CatalogProvider>,
-      );
+      view.rerender(detailElement(target.id));
       const reactions = screen.getByRole("group", { name: workDetailStrings.state.reactionGroup });
       expect(
         within(reactions)
@@ -687,8 +685,7 @@ describe("WorkDetailFlow", () => {
     ).toBe(true);
 
     resolved.unmount();
-    const missing = renderDetail("missing-work");
-    expect(missing.container.querySelector("main")?.classList.contains("page-entry-b")).toBe(false);
+    expect(buildDetail("missing-work")).toBeNull();
   });
 
   it("grants a fresh B owner when the resolved catalog work identity changes", () => {
@@ -698,11 +695,7 @@ describe("WorkDetailFlow", () => {
     finishPageEntry(firstMain);
     expect(firstMain.classList.contains("page-entry-b")).toBe(false);
 
-    view.rerender(
-      <CatalogProvider catalog={catalog}>
-        <WorkDetailFlow workId={nextWork.id} />
-      </CatalogProvider>,
-    );
+    view.rerender(detailElement(nextWork.id));
 
     const nextMain = view.container.querySelector("main[data-work-detail-id]")!;
     expect(nextMain).not.toBe(firstMain);
@@ -889,11 +882,7 @@ describe("WorkDetailFlow", () => {
     expect(plannedRecord).toMatchObject({ workId: target.id, readingState: "planned" });
 
     testState.userWorks = [plannedRecord];
-    view.rerender(
-      <CatalogProvider catalog={catalog}>
-        <WorkDetailFlow workId={target.id} />
-      </CatalogProvider>,
-    );
+    view.rerender(detailElement(target.id));
     fireEvent.click(screen.getByRole("button", { name: workDetailStrings.state.options.planned }));
     await waitFor(() =>
       expect(testState.removeMinimalPlannedUserWork).toHaveBeenCalledWith(target.id),
@@ -1023,11 +1012,7 @@ describe("WorkDetailFlow", () => {
           : work,
       ),
     };
-    view.rerender(
-      <CatalogProvider catalog={libraryCatalog}>
-        <WorkDetailFlow workId={source.id} />
-      </CatalogProvider>,
-    );
+    view.rerender(detailElement(source.id, libraryCatalog));
 
     expect(screen.getByRole("heading", { name: source.title })).toBeTruthy();
     expect(

@@ -23,48 +23,20 @@ import { PageHeader } from "@/components/layout/page-header";
 import { MediaShelf } from "@/components/media/media-shelf";
 import { RankingShelf } from "@/components/media/ranking-shelf";
 import { EXPAND_SHELF_TRACK_CLASSNAME, useExpandShelf } from "@/components/media/use-expand-shelf";
-import { confirmedSeriesVolumeCounts } from "@/domain/catalog/series";
 import type { GenreTag } from "@/domain/catalog/types";
 import type { ExplanationFactorId } from "@/domain/explanation";
-import {
-  generateTasteExplanation,
-  generateVariedTasteExplanations,
-} from "@/domain/explanation/generate";
-import {
-  groupRecommendationLenses,
-  RECOMMENDATION_LENS_CANDIDATE_LIMIT,
-} from "@/domain/explanation/lens";
-import { recommendationProfileRecords } from "@/domain/profile/catalog-profile";
 import {
   createRecommendationFeedbackRecord,
   type CompletedRecommendationReaction,
 } from "@/domain/profile/recommendation-feedback";
-import { summarizeMangaDna } from "@/domain/profile/dna-summary";
 import type {
   ProfileAdjustments,
   RecommendationPolicies,
   UserWorkRecord,
 } from "@/domain/profile/types";
-import {
-  RECOMMENDATION_CACHE_SCHEMA_VERSION,
-  RECOMMENDATION_ENGINE_VERSION,
-  serializeRecommendationInput,
-} from "@/domain/recommendation/input-hash";
-import {
-  backfillRecommendationPlanEntries,
-  selectRecommendationPlanEntries,
-} from "@/domain/recommendation/ordering";
-import {
-  filterPlanForMood,
-  type RecommendationMood,
-  workMatchesMood,
-} from "@/domain/recommendation/mood";
-import type {
-  RecommendationContext,
-  RecommendationInput,
-  RecommendationPlanEntry,
-} from "@/domain/recommendation/types";
-import { useCatalog } from "@/features/catalog/catalog-provider";
+import type { RecommendationMood } from "@/domain/recommendation/mood";
+import { runtimeManifest } from "@/features/catalog/runtime-manifest";
+import type { PopularBookIdentity } from "@/features/discovery/popular-catalog";
 import { PopularWorkDiscovery } from "@/features/discovery/popular-work-discovery";
 import { usePersistence, UserWorkConflictError } from "@/infrastructure/db";
 import {
@@ -81,11 +53,14 @@ import { FeedbackImpactSummary } from "./feedback-impact-summary";
 import { dismissForMood, selectMood, useMoodSession } from "./mood-session";
 import { RecommendationCard } from "./recommendation-card";
 import { RecommendationCriteriaSummary } from "./recommendation-criteria-summary";
-import {
-  createRecommendationCoverTargets,
-  useRecommendationCovers,
-} from "./recommendation-cover-resolver";
-import { RecommendationPlanWorkerClient } from "./recommendation-plan-worker-client";
+import { useRecommendationCovers } from "./recommendation-cover-resolver";
+import type {
+  RecommendationScreenEntry,
+  RecommendationDynamicInput,
+  RecommendationScreenProfile,
+  RecommendationScreenQuery,
+  RecommendationScreenResult,
+} from "./recommendation-plan-worker-protocol";
 import { RecommendationFilterBar, type VisiblePolicyKey } from "./recommendation-filter-bar";
 import { RecommendationMoodBar } from "./recommendation-mood-bar";
 import {
@@ -96,7 +71,7 @@ import {
 import { loadRecommendationMotionList } from "./recommendation-motion-loader";
 import { RecommendationsLoadingPage, RecommendationsSkeleton } from "./recommendations-skeleton";
 import { RecommendationShelfCard, rankingShelfCardId } from "./recommendation-shelf-card";
-import { recallSessionPlan, rememberSessionPlan } from "./session-plan";
+import { sessionRecommendationWorker } from "./session-plan";
 import type {
   RecommendationMotionItem,
   RecommendationMotionListProps,
@@ -132,8 +107,8 @@ type RecommendationRemoval = Readonly<{
   title: string;
   updatedAt: string;
   previousRecord: UserWorkRecord | undefined;
-  previousVisibleEntries: RecommendationPlanEntry[];
-  removedVisibleEntries: RecommendationPlanEntry[];
+  previousSurvivors: readonly string[] | undefined;
+  removedSurvivors: readonly string[];
 }>;
 /**
  * Why the stale-input 「更新」 notice waits after an undoable removal (「読んだ」 or 「興味なし」,
@@ -152,7 +127,20 @@ function mergeFeedbackRecord(previous: UserWorkRecord | undefined, feedback: Use
 }
 
 const FEATURED_RECOMMENDATION_LIMIT = 10;
-const RANKING_RECOMMENDATION_LIMIT = 10;
+const EMPTY_IDS: readonly string[] = [];
+const EMPTY_ENTRIES: readonly never[] = [];
+type ScreenFilters = Pick<
+  RecommendationScreenQuery,
+  "genre" | "mood" | "dismissedWorkIds" | "previewWorkId"
+>;
+type DisplayedScreen = {
+  input: RecommendationDynamicInput;
+  hash: string;
+  filters: ScreenFilters | null;
+  excluded: readonly string[];
+  survivors?: readonly string[];
+  result: RecommendationScreenResult;
+};
 type RecommendationMotionListComponent = ComponentType<RecommendationMotionListProps>;
 const FeedbackDialog = lazy(async () => {
   const module = await import("./feedback-dialog");
@@ -167,7 +155,6 @@ type MotionFocusTarget = Readonly<{
   action: "completed" | "hidden" | null;
 }>;
 type RecommendationsFlowProps = Readonly<{
-  context: RecommendationContext | null;
   onReady?: () => void;
   restoreShelfFromUrl?: boolean;
   previewWorkId?: string;
@@ -280,52 +267,7 @@ function FeaturedRecommendationState({ children }: Readonly<{ children: ReactNod
   );
 }
 
-function planReferencesCurrentInput(
-  plan: readonly RecommendationPlanEntry[],
-  input: RecommendationInput,
-) {
-  const catalogWorkIds = new Set(input.catalog.works.map((work) => work.id));
-  const profileWorkIds = new Set(
-    input.catalog.works
-      .filter((work) => work.eligibility.recommendationEligible)
-      .map((work) => work.id),
-  );
-  const positiveAnchorIds = new Set(
-    recommendationProfileRecords(input.records, input.catalog.works)
-      .filter((record) => record.reaction === "favorite" || record.reaction === "liked")
-      .map((record) => record.workId),
-  );
-  const seen = new Set<string>();
-  return plan.every((entry) => {
-    const metadata = input.context.constraintByWorkId[entry.workId];
-    if (
-      seen.has(entry.workId) ||
-      !catalogWorkIds.has(entry.workId) ||
-      !positiveAnchorIds.has(entry.bestAnchorId) ||
-      metadata === undefined ||
-      metadata.workId !== entry.workId ||
-      entry.contributions.some((contribution) =>
-        contribution.anchorWorkIds.some((workId) => !profileWorkIds.has(workId)),
-      )
-    ) {
-      return false;
-    }
-    seen.add(entry.workId);
-    return true;
-  });
-}
-
-async function sha256(value: string) {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-async function recommendationInputHash(input: RecommendationInput) {
-  return sha256(serializeRecommendationInput(input));
-}
-
 export function RecommendationsFlow({
-  context,
   genre,
   mood: urlMood,
   onMoodChange,
@@ -338,15 +280,12 @@ export function RecommendationsFlow({
   previewWorkId,
   shelf,
 }: RecommendationsFlowProps) {
-  const catalog = useCatalog();
   const {
     adjustments: storedAdjustments,
     getProviderCache,
-    getRecommendationCache,
     policies: storedPolicies,
     savePolicies,
     saveProviderCache,
-    saveRecommendationCache,
     addUserWorkIfAbsent,
     removeUserWorkIfUnchanged,
     saveUserWork,
@@ -362,14 +301,14 @@ export function RecommendationsFlow({
   const featuredEntryConsumed = useRef(false);
   const restoredShelf = useRef<string | undefined>(undefined);
   const [isPolicySaving, setIsPolicySaving] = useState(false);
-  const [plan, setPlan] = useState<RecommendationPlanEntry[] | null>(null);
-  const [planPolicies, setPlanPolicies] = useState<RecommendationPolicies | null>(null);
-  const [visibleEntries, setVisibleEntries] = useState<RecommendationPlanEntry[]>([]);
-  const [displayedHash, setDisplayedHash] = useState<string | null>(null);
-  const [currentHashResult, setCurrentHashResult] = useState<{
-    input: RecommendationInput;
-    hash: string;
+  const [display, setDisplay] = useState<DisplayedScreen | null>(null);
+  const displayedHash = display?.hash ?? null;
+  const [profileState, setProfileState] = useState<{
+    input: RecommendationDynamicInput;
+    profile: RecommendationScreenProfile;
   } | null>(null);
+  const [profileRetry, setProfileRetry] = useState(0);
+  const [profileError, setProfileError] = useState(false);
   const [showSkeleton, setShowSkeleton] = useState(false);
   const [isComputing, setIsComputing] = useState(false);
   const [calculationError, setCalculationError] = useState("");
@@ -387,14 +326,40 @@ export function RecommendationsFlow({
   const lastRemoval = useRef<RecommendationRemoval | null>(null);
   const undoNoticeSequence = useRef(0);
   const [MotionList, setMotionList] = useState<RecommendationMotionListComponent | null>(null);
-  const [recommendationPlanWorker] = useState(() => new RecommendationPlanWorkerClient());
+  const recommendationPlanWorker = sessionRecommendationWorker();
+  const lookup = useCallback(
+    (items: readonly PopularBookIdentity[], recordedWorkIds: readonly string[]) =>
+      recommendationPlanWorker.discoveryMatches(runtimeManifest, items, recordedWorkIds),
+    [recommendationPlanWorker],
+  );
+  const profileRequest = useRef<{
+    input: RecommendationDynamicInput;
+    promise: Promise<RecommendationScreenProfile>;
+  } | null>(null);
+  const requestProfile = useCallback(
+    (input: RecommendationDynamicInput) => {
+      const existing = profileRequest.current;
+      if (
+        existing &&
+        existing.input.records === input.records &&
+        existing.input.adjustments === input.adjustments &&
+        existing.input.policies === input.policies
+      )
+        return existing.promise;
+      const promise = recommendationPlanWorker.profile(runtimeManifest, input);
+      profileRequest.current = { input, promise };
+      void promise.catch(() => {
+        if (profileRequest.current?.promise === promise) profileRequest.current = null;
+      });
+      return promise;
+    },
+    [recommendationPlanWorker],
+  );
   const calculationSequence = useRef(0);
   const calculationInFlight = useRef(false);
-  const hashSequence = useRef(0);
   const initialLoadHash = useRef<string | null>(null);
   const policySaveInFlight = useRef(false);
   const feedbackBaseInFlight = useRef(false);
-  const [excludedWorkIds, setExcludedWorkIds] = useState<ReadonlySet<string>>(new Set());
   const articleRefs = useRef(new Map<string, HTMLElement>());
   const updateButtonRef = useRef<HTMLButtonElement>(null);
   const restoreUpdateFocus = useRef(false);
@@ -406,47 +371,18 @@ export function RecommendationsFlow({
   const [previewOpener, setPreviewOpener] = useState<HTMLElement | null>(null);
   const [previewShelf, setPreviewShelf] = useState<"ranking" | undefined>(undefined);
   const records = userWorks ?? EMPTY_RECORDS;
-  const libraryRecords = [...records, ...(externalWorks ?? []).map((work) => work.record)];
-  const profileRecords = useMemo(
-    () => recommendationProfileRecords(records, catalog.works),
-    [catalog.works, records],
-  );
+  const readingCounts = useMemo(() => {
+    const counts = { planned: 0, reading: 0, completed: 0, dropped: 0, hidden: 0 };
+    for (const record of records) counts[record.readingState] += 1;
+    for (const work of externalWorks ?? []) counts[work.record.readingState] += 1;
+    return counts;
+  }, [records, externalWorks]);
   const adjustments = storedAdjustments ?? EMPTY_ADJUSTMENTS;
   const policies = localPolicies ?? storedPolicies ?? DEFAULT_POLICIES;
-  const worksById = useMemo(
-    () => new Map(catalog.works.map((work) => [work.id, work] as const)),
-    [catalog.works],
-  );
-  const seriesVolumeCounts = useMemo(
-    () =>
-      confirmedSeriesVolumeCounts(
-        catalog,
-        (workId) => context?.constraintByWorkId[workId]?.volumeCount,
-        catalog.works.map((work) => work.id),
-      ),
-    [catalog, context],
-  );
-  const recommendationInput = useMemo<RecommendationInput | null>(() => {
-    if (
-      userWorks === undefined ||
-      storedAdjustments === undefined ||
-      storedPolicies === undefined ||
-      context === null
-    ) {
-      return null;
-    }
-    return {
-      catalog,
-      records: userWorks,
-      adjustments,
-      policies,
-      context,
-    };
-  }, [adjustments, catalog, context, policies, storedAdjustments, storedPolicies, userWorks]);
-  const dnaSummary = useMemo(
-    () => summarizeMangaDna(catalog.works, profileRecords),
-    [catalog.works, profileRecords],
-  );
+  const recommendationInput = useMemo<RecommendationDynamicInput | null>(() => {
+    if (!userWorks || !storedAdjustments || !storedPolicies) return null;
+    return { records: userWorks, adjustments, policies };
+  }, [adjustments, policies, storedAdjustments, storedPolicies, userWorks]);
   const plannedIds = useMemo(() => {
     const ids = new Set(optimisticPlannedIds);
     records.forEach((record) => {
@@ -455,183 +391,26 @@ export function RecommendationsFlow({
     return ids;
   }, [optimisticPlannedIds, records]);
   // Mood narrows the already ranked plan; scores, reasons, and order stay the plan's own.
-  const moodSession = useMoodSession(catalog.catalogVersion);
+  const catalogVersion = runtimeManifest.catalogVersion;
+  const moodSession = useMoodSession(catalogVersion);
   const mood = urlMood === undefined ? moodSession.mood : urlMood;
-  const moodDismissedWorkIds = useMemo(
-    () => new Set(mood === null ? [] : (moodSession.dismissedByMood[mood] ?? [])),
-    [mood, moodSession.dismissedByMood],
+  const dismissedWorkIds =
+    mood === null ? EMPTY_IDS : (moodSession.dismissedByMood[mood] ?? EMPTY_IDS);
+  const filters = useMemo<ScreenFilters>(
+    () => ({ genre, mood, dismissedWorkIds, previewWorkId }),
+    [genre, mood, dismissedWorkIds, previewWorkId],
   );
-  const moodPlan = useMemo(
-    () =>
-      mood === null || plan === null
-        ? null
-        : filterPlanForMood({
-            plan,
-            worksById,
-            mood,
-            dismissedWorkIds: moodDismissedWorkIds,
-            excludedWorkIds,
-          }),
-    [excludedWorkIds, mood, moodDismissedWorkIds, plan, worksById],
-  );
-  const moodVisibleEntries = useMemo(
-    () =>
-      moodPlan === null
-        ? null
-        : selectRecommendationPlanEntries(moodPlan, planPolicies ?? policies),
-    [moodPlan, planPolicies, policies],
-  );
-  const displayedEntries = moodVisibleEntries ?? visibleEntries;
-  // Ranks 11-20 continue the all-genre list with the same list constraints.
-  // A short top list means the constraints found nothing more, so ranks 11-20 stay empty.
-  const rankingPlanEntries = useMemo(() => {
-    const hasCatalogData = (entry: RecommendationPlanEntry) =>
-      !excludedWorkIds.has(entry.workId) &&
-      worksById.has(entry.workId) &&
-      context?.constraintByWorkId[entry.workId] !== undefined;
-    const renderedEntries = displayedEntries.filter(hasCatalogData);
-    if (renderedEntries.length < FEATURED_RECOMMENDATION_LIMIT) return [];
-    const renderedWorkIds = new Set(renderedEntries.map((entry) => entry.workId));
-    const candidates = (moodPlan ?? plan ?? []).filter(hasCatalogData);
-    const rankingWorkIds = new Set(
-      selectRecommendationPlanEntries(
-        candidates.filter((entry) => !renderedWorkIds.has(entry.workId)),
-        planPolicies ?? policies,
-        RANKING_RECOMMENDATION_LIMIT,
-      ).map((entry) => entry.workId),
-    );
-    return candidates.filter((entry) => rankingWorkIds.has(entry.workId));
-  }, [
-    context,
-    displayedEntries,
-    excludedWorkIds,
-    moodPlan,
-    plan,
-    planPolicies,
-    policies,
-    worksById,
-  ]);
-  const explanations = useMemo(
-    () =>
-      generateVariedTasteExplanations(
-        [
-          ...displayedEntries,
-          ...(moodPlan ?? plan ?? [])
-            .filter(
-              (entry) => genre === undefined || worksById.get(entry.workId)?.genres.includes(genre),
-            )
-            .slice(0, RECOMMENDATION_LENS_CANDIDATE_LIMIT),
-          // Last, so their cards and Quick Preview share one reason without changing the rest.
-          ...rankingPlanEntries,
-        ].map((entry) => ({
-          workId: entry.workId,
-          contributions: entry.contributions,
-          confidenceLevel: entry.confidenceLevel,
-          lexicon: explanationLexicon,
-          resolveTitle: (workId: string) => worksById.get(workId)?.title,
-        })),
-      ),
-    [displayedEntries, genre, moodPlan, plan, rankingPlanEntries, worksById],
-  );
-  const {
-    discoveryEntries,
-    featuredEntries,
-    lensShelves,
-    previewEntry,
-    rankingEntries,
-    renderedEntries,
-  } = useMemo(() => {
-    const nextRenderedEntries = displayedEntries.flatMap((entry) => {
-      if (excludedWorkIds.has(entry.workId)) return [];
-      const work = worksById.get(entry.workId);
-      const metadata = context?.constraintByWorkId[entry.workId];
-      return work === undefined || metadata === undefined ? [] : [{ entry, metadata, work }];
-    });
-    const withCatalogData = (entries: readonly RecommendationPlanEntry[]) =>
-      entries.flatMap((entry) => {
-        if (excludedWorkIds.has(entry.workId)) return [];
-        const work = worksById.get(entry.workId);
-        const metadata = context?.constraintByWorkId[entry.workId];
-        return work === undefined || metadata === undefined ? [] : [{ entry, metadata, work }];
-      });
-    const nextAllPlanEntries = withCatalogData(plan ?? []);
-    // Shelves draw from the same mood-filtered candidates as the main list.
-    const candidatePlanEntries = moodPlan === null ? nextAllPlanEntries : withCatalogData(moodPlan);
-    // A genre can use the full ranked candidate pool, even when the all-genre Top 10 misses it.
-    const nextFeaturedEntries = (
-      genre === undefined
-        ? nextRenderedEntries
-        : candidatePlanEntries.filter(({ work }) => work.genres.includes(genre))
-    ).slice(0, FEATURED_RECOMMENDATION_LIMIT);
-    const visibleWorkIds = new Set(nextFeaturedEntries.map(({ entry }) => entry.workId));
-    const auxiliaryEntries = candidatePlanEntries.filter(
-      ({ entry, work }) =>
-        !visibleWorkIds.has(entry.workId) && (genre === undefined || work.genres.includes(genre)),
-    );
-    const resolveTitle = (workId: string) => worksById.get(workId)?.title;
-    const lenses = groupRecommendationLenses({
-      items: auxiliaryEntries,
-      leadReasonOf: ({ entry }) =>
-        (
-          explanations.get(entry.workId) ??
-          generateTasteExplanation({
-            contributions: entry.contributions,
-            confidenceLevel: entry.confidenceLevel,
-            lexicon: explanationLexicon,
-            resolveTitle,
-          })
-        ).positiveReasons[0],
-      lexicon: explanationLexicon,
-      resolveTitle,
-    });
-    // Anchor lenses always precede the factor lens, so the index is the anchor ordinal.
-    const nextLensShelves = lenses.map((lens, index) => {
-      if (lens.kind === "factor") {
-        return {
-          key: "factor",
-          variant: "factor" as const,
-          navigationLabel: recommendationStrings.lensShelves.factor.navigationLabel(
-            lens.factorLabel,
-          ),
-          title: recommendationStrings.lensShelves.factor.title(lens.factorLabel),
-          items: lens.items,
-        };
-      }
-      return {
-        key: index === 0 ? "anchor" : `anchor-${String(index + 1)}`,
-        variant: "anchor" as const,
-        navigationLabel: recommendationStrings.lensShelves.anchor.navigationLabel(lens.anchorTitle),
-        title: recommendationStrings.lensShelves.anchor.title(lens.anchorTitle),
-        items: lens.items,
-      };
-    });
-    const usedAuxiliaryIds = new Set(
-      nextLensShelves.flatMap(({ items }) => items.map(({ entry }) => entry.workId)),
-    );
-    const nextDiscoveryEntries = auxiliaryEntries
-      .filter(({ entry }) => entry.isDiscovery && !usedAuxiliaryIds.has(entry.workId))
-      .slice(0, 6);
-
-    return {
-      discoveryEntries: nextDiscoveryEntries,
-      featuredEntries: nextFeaturedEntries,
-      lensShelves: nextLensShelves,
-      previewEntry: nextAllPlanEntries.find(({ entry }) => entry.workId === previewWorkId) ?? null,
-      rankingEntries: withCatalogData(rankingPlanEntries),
-      renderedEntries: nextRenderedEntries,
-    };
-  }, [
-    context,
-    displayedEntries,
-    explanations,
-    excludedWorkIds,
-    genre,
-    moodPlan,
-    plan,
-    previewWorkId,
-    rankingPlanEntries,
-    worksById,
-  ]);
+  const view = display?.result;
+  const visibleEntries = view?.visibleEntries ?? EMPTY_ENTRIES;
+  const displayedEntries = view?.displayedEntries ?? EMPTY_ENTRIES;
+  const featuredEntries = view?.featuredEntries ?? EMPTY_ENTRIES;
+  const discoveryEntries = view?.discoveryEntries ?? EMPTY_ENTRIES;
+  const rankingEntries = view?.rankingEntries ?? EMPTY_ENTRIES;
+  const lensShelves = view?.lensShelves ?? EMPTY_ENTRIES;
+  const renderedEntries = view?.renderedEntries ?? EMPTY_ENTRIES;
+  const previewEntry =
+    display?.filters?.previewWorkId === previewWorkId ? (view?.previewEntry ?? null) : null;
+  const resolveTitle = (workId: string) => view?.titleById.get(workId);
   const shelfDestinations = useMemo<RecommendationShelfDestination[]>(() => {
     const destination = (key: "discovery" | "ranking") => ({
       key,
@@ -648,26 +427,12 @@ export function RecommendationsFlow({
       ...(rankingEntries.length > 0 ? [destination("ranking")] : []),
     ];
   }, [discoveryEntries.length, featuredEntries.length, lensShelves, rankingEntries.length]);
-  const coverWorkIds = useMemo(() => {
-    const orderedIds = [
-      ...featuredEntries.map(({ entry }) => entry.workId),
-      ...rankingEntries.map(({ entry }) => entry.workId),
-      ...lensShelves.flatMap(({ items }) => items.map(({ entry }) => entry.workId)),
-      ...discoveryEntries.map(({ entry }) => entry.workId),
-      ...(previewEntry === null ? [] : [previewEntry.entry.workId]),
-    ];
-    return [...new Set(orderedIds)];
-  }, [discoveryEntries, lensShelves, featuredEntries, previewEntry, rankingEntries]);
-  const recommendationCoverTargets = useMemo(
-    () => createRecommendationCoverTargets(catalog, coverWorkIds),
-    [catalog, coverWorkIds],
-  );
   const {
     coverUrls: recommendationCoverUrls,
     itemCaptions,
     requestCover,
   } = useRecommendationCovers({
-    targets: recommendationCoverTargets,
+    targets: view?.coverTargets ?? EMPTY_ENTRIES,
     getProviderCache,
     saveProviderCache,
   });
@@ -678,9 +443,9 @@ export function RecommendationsFlow({
   useEffect(
     () => () => {
       calculationSequence.current += 1;
-      recommendationPlanWorker.terminate();
+      initialLoadHash.current = null;
     },
-    [recommendationPlanWorker],
+    [],
   );
 
   const captureMotionFocus = useCallback((): MotionFocusTarget | null => {
@@ -771,14 +536,15 @@ export function RecommendationsFlow({
   }, [MotionList]);
 
   useEffect(() => {
-    if (plan === null || restoredShelf.current === shelf) return;
+    if (display === null || display.filters !== filters || restoredShelf.current === shelf) return;
     restoredShelf.current = shelf;
     if (shelf !== undefined && restoreShelfFromUrl) scrollToRecommendationShelf(shelf);
-  }, [plan, restoreShelfFromUrl, shelf]);
+  }, [display, filters, restoreShelfFromUrl, shelf]);
 
+  const ready = display !== null || profileError || calculationError !== "";
   useEffect(() => {
-    if (plan !== null || calculationError !== "") onReady?.();
-  }, [calculationError, onReady, plan]);
+    if (ready) onReady?.();
+  }, [ready, onReady]);
 
   useLayoutEffect(() => {
     if (isComputing || !restoreUpdateFocus.current) return;
@@ -795,119 +561,64 @@ export function RecommendationsFlow({
   }, [calculationError, displayedHash, isComputing]);
 
   useEffect(() => {
-    if (
-      plan !== null &&
-      previewWorkId !== undefined &&
-      (!plan.some((entry) => entry.workId === previewWorkId) || excludedWorkIds.has(previewWorkId))
-    ) {
+    if (display?.filters === filters && previewWorkId !== undefined && previewEntry === null) {
       onPreviewClose?.();
     }
-  }, [excludedWorkIds, onPreviewClose, plan, previewWorkId]);
+  }, [display, filters, onPreviewClose, previewEntry, previewWorkId]);
 
   useEffect(() => {
     if (recommendationInput === null) return;
-    const sequence = hashSequence.current + 1;
-    hashSequence.current = sequence;
-    void recommendationInputHash(recommendationInput).then(
-      (hash) => {
-        if (hashSequence.current === sequence) {
-          setCurrentHashResult({ input: recommendationInput, hash });
+    let active = true;
+    void requestProfile(recommendationInput).then(
+      (profile) => {
+        if (active) {
+          setProfileError(false);
+          setProfileState({ input: recommendationInput, profile });
         }
       },
       () => {
-        if (hashSequence.current === sequence) {
-          setCalculationError(recommendationStrings.errors.calculation);
-        }
+        if (active) setProfileError(true);
       },
     );
-  }, [recommendationInput]);
+    return () => {
+      active = false;
+    };
+  }, [profileRetry, recommendationInput, requestProfile]);
   const currentHash =
-    currentHashResult?.input === recommendationInput ? currentHashResult.hash : null;
-
+    profileState?.input === recommendationInput ? profileState.profile.inputHash : null;
   const loadPlan = useCallback(
-    async (
-      input: RecommendationInput,
-      inputHash: string,
-      options: Readonly<{ allowCache: boolean; announcement?: string }>,
-    ) => {
-      const isInitialCalculation = plan === null;
-      const sequence = calculationSequence.current + 1;
-      const startedAt = performance.now();
-      calculationSequence.current = sequence;
+    async (input: RecommendationDynamicInput, inputHash: string, announcement?: string) => {
+      const initial = display === null;
+      const sequence = ++calculationSequence.current;
       calculationInFlight.current = true;
       setCalculationError("");
       setActionError("");
       setIsComputing(true);
       setShowSkeleton(false);
       const skeletonTimer = window.setTimeout(() => {
-        if (isInitialCalculation && calculationSequence.current === sequence) {
-          setShowSkeleton(true);
-        }
+        if (initial && calculationSequence.current === sequence) setShowSkeleton(true);
       }, 200);
-
-      let unsavedPlan: RecommendationPlanEntry[] | null = null;
       try {
-        const cached = !options.allowCache
-          ? null
-          : (recallSessionPlan(inputHash) ?? (await getRecommendationCache(inputHash)));
-        if (calculationSequence.current !== sequence) return false;
-        const cachedPlanIsUsable =
-          cached !== null && planReferencesCurrentInput(cached.plan, input);
-        const nextPlan = cachedPlanIsUsable
-          ? cached.plan
-          : await recommendationPlanWorker.build(input);
-        if (!planReferencesCurrentInput(nextPlan, input)) {
-          throw new Error("Recommendation plan does not match the current catalog context");
-        }
-        const nextVisible = selectRecommendationPlanEntries(nextPlan, input.policies);
-        if (!cachedPlanIsUsable) unsavedPlan = nextPlan;
-        rememberSessionPlan({ inputHash, plan: nextPlan });
-        if (
-          isInitialCalculation &&
-          performance.now() - startedAt >= 200 &&
-          calculationSequence.current === sequence
-        ) {
-          setShowSkeleton(true);
-          await new Promise<void>((resolve) => {
-            window.requestAnimationFrame(() => resolve());
-          });
-        }
-        if (calculationSequence.current !== sequence) return false;
+        const result = await recommendationPlanWorker.screen(runtimeManifest, input, {
+          ...filters,
+          excludedWorkIds: EMPTY_IDS,
+        });
+        if (calculationSequence.current !== sequence) return;
         deactivateMotionList();
-        setExcludedWorkIds(new Set());
-        setPlan(nextPlan);
-        setPlanPolicies(input.policies);
-        setVisibleEntries(nextVisible);
+        setDisplay({ input, hash: inputHash, filters, excluded: EMPTY_IDS, result });
         setBackfillIds(new Set());
-        setDisplayedHash(inputHash);
-        if (options.announcement !== undefined) {
+        if (announcement !== undefined) {
           const unchanged =
-            !isInitialCalculation &&
-            nextVisible.map((entry) => entry.workId).join() ===
-              visibleEntries.map((entry) => entry.workId).join();
-          announce(
-            unchanged ? recommendationStrings.announcements.updatedUnchanged : options.announcement,
-          );
+            !initial &&
+            result.visibleEntries.map((e) => e.workId).join() ===
+              visibleEntries.map((e) => e.workId).join();
+          announce(unchanged ? recommendationStrings.announcements.updatedUnchanged : announcement);
         }
-        return true;
       } catch {
-        if (calculationSequence.current === sequence) {
+        if (calculationSequence.current === sequence)
           setCalculationError(recommendationStrings.errors.calculation);
-        }
-        return false;
       } finally {
         window.clearTimeout(skeletonTimer);
-        if (unsavedPlan !== null) {
-          const record = {
-            schemaVersion: RECOMMENDATION_CACHE_SCHEMA_VERSION,
-            engineVersion: RECOMMENDATION_ENGINE_VERSION,
-            inputHash,
-            plan: unsavedPlan,
-            computedAt: new Date().toISOString(),
-          };
-          // Saving validates and copies the whole plan; let the list paint first.
-          window.setTimeout(() => void saveRecommendationCache(record).catch(() => undefined), 0);
-        }
         if (calculationSequence.current === sequence) {
           calculationInFlight.current = false;
           setShowSkeleton(false);
@@ -915,16 +626,37 @@ export function RecommendationsFlow({
         }
       }
     },
-    [
-      announce,
-      deactivateMotionList,
-      getRecommendationCache,
-      plan,
-      recommendationPlanWorker,
-      saveRecommendationCache,
-      visibleEntries,
-    ],
+    [announce, deactivateMotionList, display, filters, recommendationPlanWorker, visibleEntries],
   );
+
+  // Re-project the displayed input on a filter or URL change. A saved record only changes
+  // the ranking once the reader presses Update.
+  useEffect(() => {
+    if (display === null || display.filters === filters || isComputing) return;
+    let active = true;
+    void recommendationPlanWorker
+      .screen(runtimeManifest, display.input, {
+        ...filters,
+        survivorWorkIds: display.survivors,
+        excludedWorkIds: display.excluded,
+      })
+      .then(
+        (result) => {
+          if (active) {
+            setCalculationError("");
+            setDisplay((current) =>
+              current === display ? { ...current, filters, result } : current,
+            );
+          }
+        },
+        () => {
+          if (active) setCalculationError(recommendationStrings.errors.calculation);
+        },
+      );
+    return () => {
+      active = false;
+    };
+  }, [display, filters, isComputing, recommendationPlanWorker]);
 
   useEffect(() => {
     if (
@@ -936,7 +668,7 @@ export function RecommendationsFlow({
       return;
     }
     initialLoadHash.current = currentHash;
-    void loadPlan(recommendationInput, currentHash, { allowCache: true });
+    void loadPlan(recommendationInput, currentHash);
   }, [currentHash, displayedHash, loadPlan, recommendationInput]);
 
   const setWorkBusy = (workId: string, busy: boolean) => {
@@ -999,15 +731,15 @@ export function RecommendationsFlow({
         }
       }
       if (lastRemoval.current === removal) lastRemoval.current = null;
-      setExcludedWorkIds((current) => {
-        const next = new Set(current);
-        next.delete(removal.workId);
-        return next;
+      setDisplay((current) => {
+        if (!current?.excluded.includes(removal.workId)) return current;
+        const excluded = current.excluded.filter((id) => id !== removal.workId);
+        const survivors =
+          current.survivors === removal.removedSurvivors
+            ? removal.previousSurvivors
+            : current.survivors;
+        return { ...current, filters: null, excluded, survivors };
       });
-      // Restore the exact previous list only when nothing else has changed it since.
-      setVisibleEntries((current) =>
-        current === removal.removedVisibleEntries ? removal.previousVisibleEntries : current,
-      );
       setBackfillIds(new Set([removal.workId]));
       announce(recommendationStrings.announcements.undone(removal.title));
     } catch (error) {
@@ -1058,7 +790,7 @@ export function RecommendationsFlow({
     }
   };
 
-  const savePlanned = async (entry: RecommendationPlanEntry) => {
+  const savePlanned = async (entry: RecommendationScreenEntry) => {
     if (
       plannedIds.has(entry.workId) ||
       calculationInFlight.current ||
@@ -1067,8 +799,8 @@ export function RecommendationsFlow({
     ) {
       return;
     }
-    const work = worksById.get(entry.workId);
-    if (work === undefined) return;
+    const title = resolveTitle(entry.workId);
+    if (title === undefined || display === null) return;
     setWorkBusy(entry.workId, true);
     setActionError("");
     try {
@@ -1083,13 +815,20 @@ export function RecommendationsFlow({
       if (result.record.readingState === "planned") {
         setOptimisticPlannedIds((current) => new Set(current).add(entry.workId));
       } else {
-        setExcludedWorkIds((current) => new Set(current).add(entry.workId));
+        setDisplay(
+          (current) =>
+            current && {
+              ...current,
+              filters: null,
+              excluded: [...current.excluded, entry.workId],
+            },
+        );
         onPreviewClose?.();
       }
       announce(
         result.kind === "added"
-          ? recommendationStrings.announcements.planned(work.title)
-          : recommendationStrings.announcements.alreadyRecorded(work.title),
+          ? recommendationStrings.announcements.planned(title)
+          : recommendationStrings.announcements.alreadyRecorded(title),
       );
     } catch {
       setActionError(recommendationStrings.errors.feedback);
@@ -1098,11 +837,11 @@ export function RecommendationsFlow({
     }
   };
 
-  const dismissForToday = (entry: RecommendationPlanEntry, origin?: "ranking") => {
-    const work = worksById.get(entry.workId);
+  const dismissForToday = (entry: RecommendationScreenEntry, origin?: "ranking") => {
+    const title = resolveTitle(entry.workId);
     if (
       mood === null ||
-      work === undefined ||
+      title === undefined ||
       calculationInFlight.current ||
       policySaveInFlight.current ||
       feedbackBaseInFlight.current
@@ -1125,8 +864,8 @@ export function RecommendationsFlow({
     if (previewWorkId === entry.workId) onPreviewClose?.();
     expandShelf.close();
     setBackfillIds(new Set());
-    dismissForMood(mood, entry.workId, catalog.catalogVersion);
-    announce(recommendationStrings.mood.dismissed(work.title));
+    dismissForMood(mood, entry.workId, catalogVersion);
+    announce(recommendationStrings.mood.dismissed(title));
     focusAfterDialog(neighbor?.workId ?? null, shelf === rankingShelf ? "ranking" : undefined);
   };
 
@@ -1137,19 +876,19 @@ export function RecommendationsFlow({
     deactivateMotionList();
     expandShelf.close();
     setBackfillIds(new Set());
-    selectMood(nextMood, catalog.catalogVersion);
+    selectMood(nextMood, catalogVersion);
     onMoodChange?.(nextMood);
   };
 
   const removeForFeedback = async (
-    entry: RecommendationPlanEntry,
+    entry: RecommendationScreenEntry,
     kind: RecommendationRemovalKind,
     origin?: "ranking",
   ) => {
-    const work = worksById.get(entry.workId);
+    const title = resolveTitle(entry.workId);
     if (
-      work === undefined ||
-      plan === null ||
+      title === undefined ||
+      display === null ||
       calculationInFlight.current ||
       policySaveInFlight.current ||
       feedbackBaseInFlight.current
@@ -1164,10 +903,18 @@ export function RecommendationsFlow({
     setStaleNoticeHold({ kind: "pending" });
     setUndoNotice(undefined);
     const previousRecord = records.find((record) => record.workId === entry.workId);
-    const previousVisibleEntries = visibleEntries;
     const updatedAt = new Date().toISOString();
     const requestedMotionList = motionListRequest.current;
     try {
+      const excluded = [...display.excluded, entry.workId];
+      const survivors = visibleEntries
+        .filter((candidate) => candidate.workId !== entry.workId)
+        .map((candidate) => candidate.workId);
+      const result = await recommendationPlanWorker.screen(runtimeManifest, display.input, {
+        ...filters,
+        survivorWorkIds: survivors,
+        excludedWorkIds: excluded,
+      });
       await saveUserWork(
         mergeFeedbackRecord(
           previousRecord,
@@ -1188,31 +935,10 @@ export function RecommendationsFlow({
         previousRecord?.updatedAt ?? null,
       );
       await requestedMotionList;
-      const nextExcludedWorkIds = new Set(excludedWorkIds).add(entry.workId);
-      const survivors = visibleEntries.filter((candidate) => candidate.workId !== entry.workId);
-      const nextEntries = backfillRecommendationPlanEntries({
-        plan,
-        survivors,
-        excludedWorkIds: [...nextExcludedWorkIds],
-        policies: planPolicies ?? policies,
-      });
       const displayedIndex = displayedEntries.findIndex(
         (candidate) => candidate.workId === entry.workId,
       );
-      // Under a mood the featured list is re-selected from the mood's own candidates only.
-      const nextDisplayed =
-        mood === null
-          ? nextEntries
-          : selectRecommendationPlanEntries(
-              filterPlanForMood({
-                plan,
-                worksById,
-                mood,
-                dismissedWorkIds: moodDismissedWorkIds,
-                excludedWorkIds: nextExcludedWorkIds,
-              }),
-              planPolicies ?? policies,
-            );
+      const nextDisplayed = result.displayedEntries;
       const displayedSurvivorIds = new Set(
         displayedEntries
           .filter((candidate) => candidate.workId !== entry.workId)
@@ -1237,17 +963,16 @@ export function RecommendationsFlow({
         nextDisplayed[Math.min(Math.max(displayedIndex, 0), nextDisplayed.length - 1)];
       if (displayedIndex >= 0) activateLoadedMotionList();
       expandShelf.close();
-      setExcludedWorkIds(nextExcludedWorkIds);
+      setDisplay({ ...display, filters, excluded, survivors, result });
       setBackfillIds(addedIds);
-      setVisibleEntries(nextEntries);
       const removal: RecommendationRemoval = {
         kind,
         workId: entry.workId,
-        title: work.title,
+        title: title,
         updatedAt,
         previousRecord,
-        previousVisibleEntries,
-        removedVisibleEntries: nextEntries,
+        previousSurvivors: display.survivors,
+        removedSurvivors: survivors,
       };
       lastRemoval.current = removal;
       const backfilled = addedIds.size > 0;
@@ -1261,10 +986,10 @@ export function RecommendationsFlow({
         showUndoNotice(
           removal,
           backfilled
-            ? recommendationStrings.announcements.hiddenAndBackfilled(work.title)
+            ? recommendationStrings.announcements.hiddenAndBackfilled(title)
             : shortage
-              ? recommendationStrings.announcements.hiddenWithoutBackfill(work.title)
-              : recommendationStrings.announcements.recorded.hidden(work.title),
+              ? recommendationStrings.announcements.hiddenWithoutBackfill(title)
+              : recommendationStrings.announcements.recorded.hidden(title),
         );
         focusAfterDialog(focusWorkId, focusShelf);
         return;
@@ -1279,7 +1004,7 @@ export function RecommendationsFlow({
       setFeedback({
         kind,
         workId: entry.workId,
-        title: work.title,
+        title: title,
         updatedAt,
         focusWorkId,
         focusShelf,
@@ -1358,11 +1083,8 @@ export function RecommendationsFlow({
     }
     const nextInput = { ...recommendationInput, policies: next };
     try {
-      const nextHash = await recommendationInputHash(nextInput);
-      await loadPlan(nextInput, nextHash, {
-        allowCache: true,
-        announcement: recommendationStrings.announcements.policiesUpdated,
-      });
+      const { inputHash: nextHash } = await requestProfile(nextInput);
+      await loadPlan(nextInput, nextHash, recommendationStrings.announcements.policiesUpdated);
     } catch {
       setCalculationError(recommendationStrings.errors.calculation);
     } finally {
@@ -1382,10 +1104,19 @@ export function RecommendationsFlow({
       return;
     }
     restoreUpdateFocus.current = document.activeElement === updateButtonRef.current;
-    await loadPlan(recommendationInput, currentHash, {
-      allowCache: true,
-      announcement: recommendationStrings.announcements.updated,
-    });
+    await loadPlan(recommendationInput, currentHash, recommendationStrings.announcements.updated);
+  };
+
+  const retryCalculation = () => {
+    if (profileError) {
+      setProfileError(false);
+      setProfileRetry((attempt) => attempt + 1);
+    } else if (display && display.filters !== filters) {
+      setCalculationError("");
+      setDisplay({ ...display, filters: null });
+    } else {
+      void updateRecommendations();
+    }
   };
 
   const openPreview = (workId: string, shelf?: "ranking") => {
@@ -1396,6 +1127,7 @@ export function RecommendationsFlow({
 
   if (
     status.state === "initializing" ||
+    (profileState === null && !profileError) ||
     userWorks === undefined ||
     storedAdjustments === undefined ||
     storedPolicies === undefined
@@ -1403,30 +1135,21 @@ export function RecommendationsFlow({
     return <RecommendationsLoadingPage status={recommendationStrings.loading} />;
   }
 
-  const previewExplanation =
-    previewEntry === null
-      ? null
-      : (explanations.get(previewEntry.entry.workId) ??
-        generateTasteExplanation({
-          contributions: previewEntry.entry.contributions,
-          confidenceLevel: previewEntry.entry.confidenceLevel,
-          lexicon: explanationLexicon,
-          resolveTitle: (workId) => worksById.get(workId)?.title,
-        }));
-  const hasInvalidEntry = renderedEntries.length !== displayedEntries.length;
-  const moodLabel = mood === null ? null : recommendationStrings.mood.labels[mood];
-  const moodDismissHandler = (entry: RecommendationPlanEntry, origin?: "ranking") =>
-    mood === null ? undefined : () => dismissForToday(entry, origin);
-  const previewMatchesMood =
-    mood !== null && previewEntry !== null && workMatchesMood(previewEntry.work, mood);
-  const showInitialError =
-    (context === null || calculationError !== "" || hasInvalidEntry) && plan === null;
+  const changingShelves = display !== null && display.filters !== filters;
+  const displayedMood = display?.filters?.mood ?? null;
+  const previewExplanation = previewEntry?.explanation ?? null;
+  const moodLabel =
+    displayedMood === null ? null : recommendationStrings.mood.labels[displayedMood];
+  const moodDismissHandler = (entry: RecommendationScreenEntry, origin?: "ranking") =>
+    changingShelves || mood === null ? undefined : () => dismissForToday(entry, origin);
+  const previewMatchesMood = view?.previewMatchesMood === true;
+  const showInitialError = (profileError || calculationError !== "") && display === null;
   const staleNoticeHeld =
     staleNoticeHold?.kind === "pending" ||
     (staleNoticeHold?.kind === "undoNotice" && undoNotice?.id === staleNoticeHold.noticeId) ||
     (staleNoticeHold?.kind === "undoing" &&
       (currentHash === null ||
-        currentHashResult?.input.records.some(
+        profileState?.input.records.some(
           (record) =>
             record.workId === staleNoticeHold.workId &&
             record.updatedAt === staleNoticeHold.updatedAt,
@@ -1453,7 +1176,7 @@ export function RecommendationsFlow({
       .filter(([, value]) => value === "less" || value === "exclude")
       .map(([factorId]) => factorId),
   );
-  const preferenceLabels = dnaSummary.topPreferences
+  const preferenceLabels = (profileState?.profile.topPreferences ?? EMPTY_ENTRIES)
     .filter((preference) => preference.kind === "genre" || !reducedFactors.has(preference.factorId))
     .map(
       (preference) =>
@@ -1466,7 +1189,7 @@ export function RecommendationsFlow({
   );
 
   const recommendationItems: RecommendationMotionItem[] = featuredEntries.map(
-    ({ entry, work }, index) => ({
+    ({ entry, work, leadReason, confidenceLabel }, index) => ({
       workId: entry.workId,
       animateIn: backfillIds.has(entry.workId),
       content: (
@@ -1475,10 +1198,16 @@ export function RecommendationsFlow({
             if (element === null) articleRefs.current.delete(entry.workId);
             else articleRefs.current.set(entry.workId, element);
           }}
-          busy={isComputing || isPolicySaving || feedbackBaseBusy || busyWorkIds.has(entry.workId)}
+          busy={
+            changingShelves ||
+            isComputing ||
+            isPolicySaving ||
+            feedbackBaseBusy ||
+            busyWorkIds.has(entry.workId)
+          }
           coverUrl={recommendationCoverUrls.get(entry.workId)}
-          entry={entry}
-          explanation={explanations.get(entry.workId)}
+          leadReason={leadReason}
+          confidenceLabel={confidenceLabel}
           onCompleted={() => void removeForFeedback(entry, "completed")}
           onCoverVisible={() => requestCover(entry.workId)}
           onDismissForToday={moodDismissHandler(entry)}
@@ -1488,16 +1217,15 @@ export function RecommendationsFlow({
           onRemovalIntent={requestRemovalMotion}
           planned={plannedIds.has(entry.workId)}
           priority={index === 0}
-          resolveTitle={(workId) => worksById.get(workId)?.title}
-          volumeCount={seriesVolumeCounts.get(entry.workId) ?? 0}
+          volumeCount={view?.volumeCounts.get(entry.workId) ?? 0}
           work={work}
         />
       ),
     }),
   );
   const showShortageBanner =
-    mood === null &&
-    plan !== null &&
+    displayedMood === null &&
+    display !== null &&
     !showInitialError &&
     calculationError === "" &&
     renderedEntries.length >= 1 &&
@@ -1505,15 +1233,19 @@ export function RecommendationsFlow({
     recommendationItems.length > 0;
   // Lens and ranking cards share one open panel; a ranking card has its own key and origin.
   const shelfCardProps = (
-    { entry, work }: (typeof discoveryEntries)[number],
+    { entry, work, leadReason }: (typeof discoveryEntries)[number],
     origin?: "ranking",
   ) => {
     const cardKey = origin === "ranking" ? `ranking:${entry.workId}` : entry.workId;
     return {
-      busy: isComputing || isPolicySaving || feedbackBaseBusy || busyWorkIds.has(entry.workId),
+      busy:
+        changingShelves ||
+        isComputing ||
+        isPolicySaving ||
+        feedbackBaseBusy ||
+        busyWorkIds.has(entry.workId),
       coverUrl: recommendationCoverUrls.get(entry.workId),
-      entry,
-      explanation: explanations.get(entry.workId),
+      leadReason,
       ...expandShelf.cardProps(cardKey),
       itemCaption: itemCaptions.get(entry.workId),
       onCompleted: () => void removeForFeedback(entry, "completed", origin),
@@ -1523,7 +1255,7 @@ export function RecommendationsFlow({
       onPlanned: () => void savePlanned(entry),
       onPreview: () => openPreview(entry.workId, origin),
       planned: plannedIds.has(entry.workId),
-      resolveTitle: (workId: string) => worksById.get(workId)?.title,
+      resolveTitle,
       work,
     };
   };
@@ -1562,9 +1294,9 @@ export function RecommendationsFlow({
                 <RecommendationCriteriaSummary
                   adjustmentLabels={adjustmentLabels}
                   preferenceLabels={preferenceLabels}
-                  recordCount={dnaSummary.analyzedWorkIds.length}
+                  recordCount={profileState?.profile.analyzedWorkCount ?? 0}
                   totalRecordCount={records.length + (externalWorks?.length ?? 0)}
-                  input={recommendationInput}
+                  counts={profileState?.profile}
                 />
               </PageHeader>
 
@@ -1587,14 +1319,14 @@ export function RecommendationsFlow({
               />
 
               <RecommendationMoodBar
-                candidateCount={moodPlan?.length ?? 0}
+                candidateCount={changingShelves ? undefined : view?.moodCandidateCount}
                 unchanged={
                   mood !== null &&
                   displayedEntries.map((entry) => entry.workId).join() ===
                     visibleEntries.map((entry) => entry.workId).join()
                 }
-                disabled={isComputing || isPolicySaving || feedbackBaseBusy || plan === null}
-                dismissedCount={moodDismissedWorkIds.size}
+                disabled={isComputing || isPolicySaving || feedbackBaseBusy || display === null}
+                dismissedCount={dismissedWorkIds.length}
                 mood={mood}
                 onMoodChange={changeMood}
               />
@@ -1607,12 +1339,15 @@ export function RecommendationsFlow({
                   {actionError}
                 </p>
               ) : null}
-              {calculationError && plan !== null ? (
+              {(profileError || calculationError) && display !== null ? (
                 <p
                   className="mt-[var(--space-4)] rounded-[var(--radius-card)] border border-warn bg-surface-1 px-[var(--space-4)] py-[var(--space-3)]"
                   role="alert"
                 >
-                  {calculationError}
+                  {recommendationStrings.errors.calculation}{" "}
+                  <Button variant="outline" type="button" onClick={retryCalculation}>
+                    {recommendationStrings.errors.retry}
+                  </Button>
                 </p>
               ) : null}
             </div>
@@ -1630,10 +1365,7 @@ export function RecommendationsFlow({
                   <h2>{recommendationStrings.errors.calculation}</h2>
                   <Button
                     className="min-w-[calc(var(--control-min-size)*2)] min-h-[var(--control-min-size)] border-line bg-surface-1 px-[var(--space-4)] py-[var(--space-content)] font-bold"
-                    onClick={() => {
-                      if (recommendationInput === null) window.location.reload();
-                      else void updateRecommendations();
-                    }}
+                    onClick={retryCalculation}
                     type="button"
                     variant="outline"
                   >
@@ -1641,9 +1373,9 @@ export function RecommendationsFlow({
                   </Button>
                 </section>
               </FeaturedRecommendationState>
-            ) : plan === null ? (
+            ) : display === null ? (
               <FeaturedRecommendationState>{null}</FeaturedRecommendationState>
-            ) : renderedEntries.length === 0 && mood !== null ? (
+            ) : renderedEntries.length === 0 && displayedMood !== null ? (
               <FeaturedRecommendationState>
                 <section
                   className="grid justify-items-start gap-[var(--space-3)] rounded-[var(--radius-card)] bg-surface-1 p-[var(--space-6)]"
@@ -1755,7 +1487,10 @@ export function RecommendationsFlow({
                     data-recommendation-mood-shortage
                   >
                     <p className="text-[length:var(--font-size-14)] text-text">
-                      {recommendationStrings.mood.shortage(moodLabel, moodPlan?.length ?? 0)}
+                      {recommendationStrings.mood.shortage(
+                        moodLabel,
+                        view?.moodCandidateCount ?? 0,
+                      )}
                     </p>
                     <Button onClick={() => changeMood(null)} type="button" variant="outline">
                       {recommendationStrings.mood.clear}
@@ -1790,7 +1525,7 @@ export function RecommendationsFlow({
               </div>
             ))}
 
-            <PopularWorkDiscovery />
+            <PopularWorkDiscovery lookup={lookup} />
 
             <span
               aria-hidden="true"
@@ -1821,7 +1556,7 @@ export function RecommendationsFlow({
                     compactHeading
                     controlsPlacement="overlay"
                     description={
-                      mood === null
+                      displayedMood === null
                         ? recommendationStrings.shelves.ranking.description
                         : recommendationStrings.mood.rankingDescription
                     }
@@ -1851,18 +1586,10 @@ export function RecommendationsFlow({
               </>
             ) : null}
             <FeedbackImpactSummary
-              readingCount={
-                libraryRecords.filter((record) => record.readingState === "reading").length
-              }
-              completedCount={
-                libraryRecords.filter((record) => record.readingState === "completed").length
-              }
-              hiddenCount={
-                libraryRecords.filter((record) => record.readingState === "hidden").length
-              }
-              droppedCount={
-                libraryRecords.filter((record) => record.readingState === "dropped").length
-              }
+              readingCount={readingCounts.reading}
+              completedCount={readingCounts.completed}
+              hiddenCount={readingCounts.hidden}
+              droppedCount={readingCounts.dropped}
             />
           </div>
         </div>
@@ -1881,6 +1608,7 @@ export function RecommendationsFlow({
             {previewEntry !== null ? (
               <QuickPreviewDialog
                 busy={
+                  changingShelves ||
                   isComputing ||
                   isPolicySaving ||
                   feedbackBaseBusy ||
@@ -1913,7 +1641,7 @@ export function RecommendationsFlow({
                 onRemovalIntent={requestRemovalMotion}
                 open
                 planned={plannedIds.has(previewEntry.entry.workId)}
-                volumeCount={seriesVolumeCounts.get(previewEntry.entry.workId) ?? 0}
+                volumeCount={view?.volumeCounts.get(previewEntry.entry.workId) ?? 0}
                 work={previewEntry.work}
               />
             ) : null}

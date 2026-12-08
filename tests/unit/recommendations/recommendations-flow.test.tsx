@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { type ComponentProps, type MouseEventHandler, type ReactNode, useEffect } from "react";
+import { type MouseEventHandler, type ReactNode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import catalogJson from "@/data/generated/catalog-v1.json";
@@ -18,8 +18,19 @@ import { workMatchesMood } from "@/domain/recommendation/mood";
 import type { RecommendationPlanEntry } from "@/domain/recommendation/types";
 import { resetMoodSession } from "@/features/recommendations/mood-session";
 import type { RecommendationMotionListProps } from "@/features/recommendations/recommendation-motion-list";
-import { RecommendationsFlow as RecommendationsFlowComponent } from "@/features/recommendations/recommendations-flow";
-import { resetSessionPlan } from "@/features/recommendations/session-plan";
+import { RecommendationsFlow } from "@/features/recommendations/recommendations-flow";
+import {
+  lookupPopularCatalog,
+  type PopularBookIdentity,
+} from "@/features/discovery/popular-catalog";
+import {
+  createRecommendationScreenProfile,
+  projectRecommendationScreen,
+} from "@/features/recommendations/recommendation-screen";
+import type {
+  RecommendationScreenQuery,
+  RecommendationDynamicInput,
+} from "@/features/recommendations/recommendation-plan-worker-protocol";
 import type * as PersistenceModule from "@/infrastructure/db";
 import { parseExternalWork, parseUserWork } from "@/infrastructure/db/validation";
 import { onboardingStrings, recommendationStrings } from "@/lib/strings";
@@ -65,11 +76,10 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 const testState = vi.hoisted(() => ({
-  buildPlan: vi.fn(),
+  planForInput: vi.fn<(input: RecommendationDynamicInput) => Promise<RecommendationPlanEntry[]>>(),
   coverPriorities: [] as boolean[],
   coverUrls: [] as Array<string | null | undefined>,
   adjustments: { axes: {}, themes: {} } as ProfileAdjustments,
-  getRecommendationCache: vi.fn(),
   getProviderCache: vi.fn(),
   loadMotionList: vi.fn(),
   motionListRenders: [] as string[][],
@@ -82,13 +92,11 @@ const testState = vi.hoisted(() => ({
   } as RecommendationPolicies,
   savePolicies: vi.fn(),
   saveProviderCache: vi.fn(),
-  saveRecommendationCache: vi.fn(),
   saveUserWork: vi.fn(),
   removeUserWorkIfUnchanged: vi.fn(),
   addUserWorkIfAbsent: vi.fn(),
   userWorks: [] as UserWorkRecord[],
   externalWorks: [] as PersistenceModule.ExternalWorkRecord[],
-  catalog: null as unknown,
 }));
 
 let motionPreferenceListener: ((event: { matches: boolean }) => void) | null = null;
@@ -108,8 +116,27 @@ function TestMotionList({ items, shortage }: RecommendationMotionListProps) {
   );
 }
 
-vi.mock("@/domain/recommendation/rank", () => ({
-  buildRecommendationPlan: testState.buildPlan,
+const worker = {
+  screen: async (
+    _manifest: unknown,
+    input: RecommendationDynamicInput,
+    query: RecommendationScreenQuery,
+  ) =>
+    projectRecommendationScreen(
+      { catalog, context: recommendationContext, ...input },
+      await testState.planForInput(input),
+      query,
+    ),
+  discoveryMatches: async (
+    _manifest: unknown,
+    items: readonly PopularBookIdentity[],
+    recordedIds: readonly string[],
+  ) => lookupPopularCatalog(catalog, items, recordedIds),
+  profile: (_manifest: unknown, input: RecommendationDynamicInput) =>
+    createRecommendationScreenProfile({ catalog, context: recommendationContext, ...input }),
+};
+vi.mock("@/features/recommendations/session-plan", () => ({
+  sessionRecommendationWorker: () => worker,
 }));
 
 vi.mock("@/domain/recommendation/ordering", () => ({
@@ -168,10 +195,6 @@ vi.mock("@/components/cover/CoverImage", () => ({
   },
 }));
 
-vi.mock("@/features/catalog/catalog-provider", () => ({
-  useCatalog: () => testState.catalog,
-}));
-
 vi.mock("@/features/recommendations/recommendation-motion-loader", () => ({
   loadRecommendationMotionList: testState.loadMotionList,
 }));
@@ -184,9 +207,7 @@ vi.mock("@/infrastructure/db", async (importOriginal) => ({
     externalWorks: testState.externalWorks,
     adjustments: testState.adjustments,
     policies: testState.policies,
-    getRecommendationCache: testState.getRecommendationCache,
     getProviderCache: testState.getProviderCache,
-    saveRecommendationCache: testState.saveRecommendationCache,
     savePolicies: testState.savePolicies,
     saveProviderCache: testState.saveProviderCache,
     saveUserWork: testState.saveUserWork,
@@ -213,12 +234,6 @@ function externalFixture(
     isbnSamples: ["9784088725093"],
     record: { workId: id, readingState, reaction: "liked", updatedAt: "2026-10-12T00:00:00.000Z" },
   });
-}
-
-function RecommendationsFlow(
-  props: Omit<ComponentProps<typeof RecommendationsFlowComponent>, "context"> = {},
-) {
-  return <RecommendationsFlowComponent {...props} context={recommendationContext} />;
 }
 
 const representativeWorkByIsbn = new Map(
@@ -326,16 +341,6 @@ function makePlanWithExpandedEvidence(includeCaution: boolean): RecommendationPl
   return plan.map((entry, index) => (index === 0 ? { ...entry, contributions } : entry));
 }
 
-function cacheRecord(plan: readonly RecommendationPlanEntry[], inputHash = INPUT_HASH) {
-  return {
-    schemaVersion: 1 as const,
-    engineVersion: "taste-v1" as const,
-    inputHash,
-    plan: [...plan],
-    computedAt: "2026-08-14T10:00:00+09:00",
-  };
-}
-
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;
@@ -349,7 +354,6 @@ function deferred<T>() {
 beforeEach(() => {
   const plan = makePlan();
   const anchorIds = catalog.works.slice(0, 5).map((work) => work.id);
-  testState.catalog = catalog;
   testState.externalWorks = [];
   testState.userWorks = anchorIds.map((workId) => ({
     workId,
@@ -364,14 +368,10 @@ beforeEach(() => {
     preferVerified: false,
     excludeIncomplete: false,
   };
-  testState.buildPlan.mockReset();
+  testState.planForInput.mockReset();
   testState.coverPriorities.length = 0;
   testState.coverUrls.length = 0;
-  testState.buildPlan.mockReturnValue(plan);
-  testState.getRecommendationCache.mockReset();
-  testState.getRecommendationCache.mockResolvedValue(cacheRecord(plan));
-  testState.saveRecommendationCache.mockReset();
-  testState.saveRecommendationCache.mockResolvedValue(undefined);
+  testState.planForInput.mockResolvedValue(plan);
   testState.getProviderCache.mockReset();
   testState.getProviderCache.mockImplementation(async (isbn: string) => freshProviderRecord(isbn));
   testState.saveProviderCache.mockReset();
@@ -432,7 +432,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetMoodSession();
-  resetSessionPlan();
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -540,16 +539,12 @@ describe("RecommendationsFlow", () => {
     expect(screen.getByRole("link", { name: /途中でやめた 1作品/ })).toBeTruthy();
   });
 
-  it("reuses the exact cached plan when Update applies a changed input hash", async () => {
+  it("applies the latest user records when Update selects a new input hash", async () => {
     const nextHash = "01".repeat(32);
-    const plan = makePlan();
     vi.mocked(globalThis.crypto.subtle.digest)
       .mockReset()
       .mockResolvedValueOnce(new Uint8Array(32).buffer)
       .mockResolvedValue(new Uint8Array(32).fill(1).buffer);
-    testState.getRecommendationCache.mockImplementation(async (inputHash: string) =>
-      cacheRecord(plan, inputHash),
-    );
 
     const { container, rerender } = render(<RecommendationsFlow />);
     await waitFor(() => {
@@ -577,9 +572,9 @@ describe("RecommendationsFlow", () => {
           ?.getAttribute("data-recommendation-input-hash"),
       ).toBe(nextHash);
     });
-    expect(testState.getRecommendationCache).toHaveBeenCalledWith(nextHash);
-    expect(testState.buildPlan).not.toHaveBeenCalled();
-    expect(testState.saveRecommendationCache).not.toHaveBeenCalled();
+    expect(testState.planForInput).toHaveBeenLastCalledWith(
+      expect.objectContaining({ records: testState.userWorks }),
+    );
     expect(screen.getByText(recommendationStrings.announcements.updatedUnchanged)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "更新" })).toBeNull();
     await waitFor(() =>
@@ -591,14 +586,14 @@ describe("RecommendationsFlow", () => {
     const nextHash = "01".repeat(32);
     const initialPlan = makePlan();
     const nextPlan = [...initialPlan].reverse();
-    const pendingCache = deferred<ReturnType<typeof cacheRecord>>();
+    const pendingScreen = deferred<RecommendationPlanEntry[]>();
     vi.mocked(globalThis.crypto.subtle.digest)
       .mockReset()
       .mockResolvedValueOnce(new Uint8Array(32).buffer)
       .mockResolvedValue(new Uint8Array(32).fill(1).buffer);
-    testState.getRecommendationCache.mockImplementation((inputHash: string) =>
-      inputHash === INPUT_HASH ? Promise.resolve(cacheRecord(initialPlan)) : pendingCache.promise,
-    );
+    testState.planForInput
+      .mockResolvedValueOnce(initialPlan)
+      .mockReturnValueOnce(pendingScreen.promise);
 
     const { container, rerender } = render(<RecommendationsFlow />);
     await waitFor(() => {
@@ -636,8 +631,8 @@ describe("RecommendationsFlow", () => {
     );
 
     await act(async () => {
-      pendingCache.resolve(cacheRecord(nextPlan, nextHash));
-      await pendingCache.promise;
+      pendingScreen.resolve(nextPlan);
+      await pendingScreen.promise;
     });
     await waitFor(() => {
       expect(container.querySelector("main")?.getAttribute("data-recommendation-input-hash")).toBe(
@@ -653,24 +648,25 @@ describe("RecommendationsFlow", () => {
     expect(document.activeElement).toBe(tasteLink);
   });
 
-  it("does not start a calculation after unmounting during a cache read", async () => {
-    const pendingCache = deferred<ReturnType<typeof cacheRecord> | null>();
-    testState.getRecommendationCache.mockReturnValue(pendingCache.promise);
-    const { unmount } = render(<RecommendationsFlow />);
+  it("ignores a Worker response arriving after the screen unmounts", async () => {
+    const pendingScreen = deferred<RecommendationPlanEntry[]>();
+    testState.planForInput.mockReturnValue(pendingScreen.promise);
+    const onReady = vi.fn();
+    const { unmount } = render(<RecommendationsFlow onReady={onReady} />);
 
-    await waitFor(() => expect(testState.getRecommendationCache).toHaveBeenCalledOnce());
+    await waitFor(() => expect(testState.planForInput).toHaveBeenCalledOnce());
     unmount();
     await act(async () => {
-      pendingCache.resolve(null);
-      await pendingCache.promise;
+      pendingScreen.resolve(makePlan());
+      await pendingScreen.promise;
     });
 
-    expect(testState.buildPlan).not.toHaveBeenCalled();
+    expect(onReady).not.toHaveBeenCalled();
   });
 
-  it("renders a cache hit as a grounded list with stable provenance hooks", async () => {
+  it("renders the Worker result as a grounded list with stable provenance hooks", async () => {
     const plan = makePlan(14);
-    testState.getRecommendationCache.mockResolvedValue(cacheRecord(plan));
+    testState.planForInput.mockResolvedValue(plan);
     const { container } = render(<RecommendationsFlow />);
 
     const list = await waitFor(() => {
@@ -690,7 +686,6 @@ describe("RecommendationsFlow", () => {
     expect(
       list.querySelectorAll("[data-carousel-clone] [data-cover-priority='high']"),
     ).toHaveLength(0);
-    expect(testState.buildPlan).not.toHaveBeenCalled();
     const cards = list.querySelectorAll(featuredItemSelector);
     expect(cards).toHaveLength(10);
     const lead = cards[0]?.querySelector("[data-contribution-summary]");
@@ -883,7 +878,7 @@ describe("RecommendationsFlow", () => {
     const plan = makePlanWithExpandedEvidence(true);
     const first = plan[0];
     if (first === undefined) throw new Error("Missing caution fixture entry");
-    testState.getRecommendationCache.mockResolvedValue(cacheRecord(plan));
+    testState.planForInput.mockResolvedValue(plan);
 
     const onPreviewClose = vi.fn();
     const onPreviewOpen = vi.fn();
@@ -941,8 +936,8 @@ describe("RecommendationsFlow", () => {
   });
 
   it("signals asynchronous plan readiness without overriding a restored history scroll with a shelf jump", async () => {
-    const cached = deferred<ReturnType<typeof cacheRecord>>();
-    testState.getRecommendationCache.mockReturnValueOnce(cached.promise);
+    const pendingScreen = deferred<RecommendationPlanEntry[]>();
+    testState.planForInput.mockReturnValueOnce(pendingScreen.promise);
     const onReady = vi.fn();
     const scrollIntoView = vi.fn();
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
@@ -953,11 +948,11 @@ describe("RecommendationsFlow", () => {
     const view = render(
       <RecommendationsFlow onReady={onReady} restoreShelfFromUrl={false} shelf="ranking" />,
     );
-    await waitFor(() => expect(testState.getRecommendationCache).toHaveBeenCalled());
+    await waitFor(() => expect(testState.planForInput).toHaveBeenCalled());
     expect(onReady).not.toHaveBeenCalled();
     await act(async () => {
-      cached.resolve(cacheRecord(makePlan()));
-      await cached.promise;
+      pendingScreen.resolve(makePlan());
+      await pendingScreen.promise;
     });
     await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
     expect(scrollIntoView).not.toHaveBeenCalled();
@@ -1067,6 +1062,7 @@ describe("RecommendationsFlow", () => {
         await screen.findByRole("button", { name: recommendationStrings.announcements.undo });
         expect(screen.queryByRole("dialog")).toBeNull();
       }
+      await waitFor(() => expect(testState.saveUserWork).toHaveBeenCalledTimes(2));
       const base = parseUserWork(testState.saveUserWork.mock.calls[1]![0]);
       expect(base.progress).toEqual({ volume: 7 });
       expect(base.droppedReasons).toBeUndefined();
@@ -1108,9 +1104,7 @@ describe("RecommendationsFlow", () => {
     const other = plan.filter((entry) => !matches(entry)).slice(0, 10);
     const candidate = plan.find(matches)!;
     expect(candidate).toBeDefined();
-    testState.getRecommendationCache.mockResolvedValue(
-      cacheRecord([...other, { ...candidate, isDiscovery: true }]),
-    );
+    testState.planForInput.mockResolvedValue([...other, { ...candidate, isDiscovery: true }]);
     const view = render(<RecommendationsFlow genre="horror" />);
     await waitFor(() =>
       expect(
@@ -1144,7 +1138,7 @@ describe("RecommendationsFlow", () => {
 
   it("shows distinct supporting reasons without inventing a caution", async () => {
     const plan = makePlanWithExpandedEvidence(false);
-    testState.getRecommendationCache.mockResolvedValue(cacheRecord(plan));
+    testState.planForInput.mockResolvedValue(plan);
 
     const first = plan[0];
     if (first === undefined) throw new Error("Missing recommendation fixture");
@@ -1266,7 +1260,6 @@ describe("RecommendationsFlow", () => {
     );
     expect(rankingIds()).toEqual(originalIds);
     expect(screen.getByText(recommendationStrings.filters.rankingScope)).toBeTruthy();
-    expect(testState.buildPlan).not.toHaveBeenCalled();
     expect(screen.queryByRole("combobox", { name: "棚へ移動" })).toBeNull();
 
     const intro = container.querySelector<HTMLElement>("#recommendation-intro");
@@ -1310,7 +1303,7 @@ describe("RecommendationsFlow", () => {
   });
 
   it("omits navigation for a single empty shelf and still restores its URL destination", async () => {
-    testState.getRecommendationCache.mockResolvedValue(cacheRecord([]));
+    testState.planForInput.mockResolvedValue([]);
     const { container, rerender } = render(<RecommendationsFlow />);
     await waitFor(() =>
       expect(container.querySelector("main")?.getAttribute("data-recommendation-input-hash")).toBe(
@@ -1323,6 +1316,27 @@ describe("RecommendationsFlow", () => {
     featured.scrollIntoView = vi.fn();
     rerender(<RecommendationsFlow shelf="featured" />);
     expect(featured.scrollIntoView).toHaveBeenCalledOnce();
+  });
+
+  it("discards a late filtered shelf after the URL returns to all genres", async () => {
+    const screenView = render(<RecommendationsFlow />);
+    const ids = () =>
+      [...screenView.container.querySelectorAll<HTMLElement>(featuredItemSelector)].map(
+        (item) => item.dataset.recommendationWorkId,
+      );
+    await waitFor(() => expect(ids()).toHaveLength(10));
+    const original = ids();
+    const slowGenre = deferred<RecommendationPlanEntry[]>();
+    testState.planForInput.mockReturnValueOnce(slowGenre.promise);
+    screenView.rerender(<RecommendationsFlow genre="horror" />);
+    await waitFor(() => expect(testState.planForInput).toHaveBeenCalledTimes(2));
+    screenView.rerender(<RecommendationsFlow />);
+    await waitFor(() => expect(testState.planForInput).toHaveBeenCalledTimes(3));
+    await act(async () => {
+      slowGenre.resolve([]);
+      await slowGenre.promise;
+    });
+    expect(ids()).toEqual(original);
   });
 
   it("unlocks cover resolution from the first recommendation visible after genre filtering", async () => {
@@ -1372,7 +1386,7 @@ describe("RecommendationsFlow", () => {
 
   it("resolves covers for every rendered auxiliary shelf card after the visible cover settles", async () => {
     const plan = makePlan(30);
-    testState.getRecommendationCache.mockResolvedValue(cacheRecord(plan));
+    testState.planForInput.mockResolvedValue(plan);
 
     const { container } = render(<RecommendationsFlow />);
 
@@ -1392,7 +1406,7 @@ describe("RecommendationsFlow", () => {
 
   it("narrows every shelf to the chosen mood and sets works aside only for that mood", async () => {
     const plan = makePlan(40);
-    testState.getRecommendationCache.mockResolvedValue(cacheRecord(plan));
+    testState.planForInput.mockResolvedValue(plan);
     const worksById = new Map(catalog.works.map((work) => [work.id, work] as const));
     const matching = new Set(
       plan
@@ -1443,7 +1457,7 @@ describe("RecommendationsFlow", () => {
 
   it("keeps an honest candidate-shortage state instead of weakening list constraints", async () => {
     const shortPlan = makePlan().slice(0, 9);
-    testState.getRecommendationCache.mockResolvedValue(cacheRecord(shortPlan));
+    testState.planForInput.mockResolvedValue(shortPlan);
 
     const { container } = render(<RecommendationsFlow />);
 
@@ -1476,12 +1490,9 @@ describe("RecommendationsFlow", () => {
       .mockReset()
       .mockResolvedValueOnce(new Uint8Array(32).buffer)
       .mockResolvedValue(new Uint8Array(32).fill(1).buffer);
-    testState.getRecommendationCache.mockImplementation((inputHash: string) =>
-      inputHash === INPUT_HASH ? Promise.resolve(cacheRecord(shortPlan)) : Promise.resolve(null),
-    );
-    testState.buildPlan.mockImplementation(() => {
-      throw new Error("calculation failed");
-    });
+    testState.planForInput
+      .mockResolvedValueOnce(shortPlan)
+      .mockRejectedValueOnce(new Error("calculation failed"));
 
     const { container, rerender } = render(<RecommendationsFlow />);
     await waitFor(() => {
@@ -1503,26 +1514,12 @@ describe("RecommendationsFlow", () => {
     expect(screen.queryByRole("heading", { name: "おすすめ候補が少なくなっています" })).toBeNull();
   });
 
-  it("treats a referentially invalid cache plan as a miss and replaces it", async () => {
-    const validPlan = makePlan();
-    testState.getRecommendationCache.mockResolvedValue(
-      cacheRecord([{ ...validPlan[0]!, workId: "missing-current-work" }]),
-    );
-    testState.buildPlan.mockReturnValue(validPlan);
-
+  it("retries a failed Worker request with the current user input", async () => {
+    testState.planForInput.mockRejectedValueOnce(new Error("Asset unavailable"));
     const { container } = render(<RecommendationsFlow />);
-
-    await waitFor(() => {
-      expect(container.querySelectorAll(featuredItemSelector)).toHaveLength(10);
-    });
-    expect(screen.queryByRole("heading", { name: "おすすめ候補が少なくなっています" })).toBeNull();
-    expect(testState.buildPlan).toHaveBeenCalledTimes(1);
-    expect(testState.saveRecommendationCache).toHaveBeenCalledWith(
-      expect.objectContaining({ inputHash: INPUT_HASH, plan: validPlan }),
-    );
-    expect(
-      container.querySelector("[data-recommendation-work-id='missing-current-work']"),
-    ).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "再試行" }));
+    await waitFor(() => expect(container.querySelectorAll(featuredItemSelector)).toHaveLength(10));
+    expect(testState.planForInput).toHaveBeenCalledTimes(2);
   });
 
   it("summarizes excluded records with library links and a taste link without decoration", async () => {
@@ -1571,8 +1568,8 @@ describe("RecommendationsFlow", () => {
 
   it("waits 200ms before showing calculation skeletons", async () => {
     vi.useFakeTimers();
-    const pendingCache = deferred<ReturnType<typeof cacheRecord>>();
-    testState.getRecommendationCache.mockReturnValue(pendingCache.promise);
+    const pendingScreen = deferred<RecommendationPlanEntry[]>();
+    testState.planForInput.mockReturnValue(pendingScreen.promise);
     render(<RecommendationsFlow />);
 
     await act(async () => {
@@ -1590,7 +1587,7 @@ describe("RecommendationsFlow", () => {
     ).toBe("");
 
     await act(async () => {
-      pendingCache.resolve(cacheRecord(makePlan()));
+      pendingScreen.resolve(makePlan());
       await vi.advanceTimersByTimeAsync(100);
     });
     expect(document.querySelectorAll(featuredItemSelector)).toHaveLength(10);
@@ -1619,7 +1616,7 @@ describe("RecommendationsFlow", () => {
     fireEvent.click(completedButton);
     fireEvent.click(completedButton);
     expect(testState.loadMotionList).toHaveBeenCalledTimes(1);
-    expect(testState.saveUserWork).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(testState.saveUserWork).toHaveBeenCalledTimes(1));
     expect(container.querySelector(`[data-recommendation-work-id='${firstWorkId}']`)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(testState.saveUserWork).toHaveBeenCalledWith(
@@ -1699,7 +1696,7 @@ describe("RecommendationsFlow", () => {
 
     expect(await screen.findByRole("dialog")).toBeTruthy();
     expect(testState.loadMotionList).toHaveBeenCalledTimes(1);
-    expect(testState.saveUserWork).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(testState.saveUserWork).toHaveBeenCalledTimes(1));
     expect(
       container
         .querySelector("ul.recommendations-list")
@@ -2267,14 +2264,14 @@ describe("RecommendationsFlow", () => {
 
   it("keeps policy progress in place and the displayed plan unchanged until recomputation succeeds", async () => {
     const policyWrite = deferred<void>();
-    const policyCalculation = deferred<ReturnType<typeof cacheRecord>>();
+    const policyCalculation = deferred<RecommendationPlanEntry[]>();
     testState.policies = { ...testState.policies, preferVerified: true };
     vi.mocked(globalThis.crypto.subtle.digest)
       .mockReset()
       .mockResolvedValueOnce(new Uint8Array(32).buffer)
       .mockResolvedValue(new Uint8Array(32).fill(1).buffer);
-    testState.getRecommendationCache
-      .mockResolvedValueOnce(cacheRecord(makePlan()))
+    testState.planForInput
+      .mockResolvedValueOnce(makePlan())
       .mockReturnValueOnce(policyCalculation.promise);
     testState.savePolicies.mockReturnValueOnce(policyWrite.promise);
     const { container } = render(<RecommendationsFlow />);
@@ -2308,7 +2305,7 @@ describe("RecommendationsFlow", () => {
       policyWrite.resolve();
       await policyWrite.promise;
     });
-    await waitFor(() => expect(testState.getRecommendationCache).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(testState.planForInput).toHaveBeenCalledTimes(2));
     expect(within(policySection).getByRole("status")).toBe(policyHint);
     expect(policyHint.textContent).toBe("並べ直しています…");
     expect(screen.queryByRole("button", { name: /更新/u })).toBeNull();
@@ -2318,7 +2315,7 @@ describe("RecommendationsFlow", () => {
     expect(completedButton.disabled).toBe(true);
 
     await act(async () => {
-      policyCalculation.resolve(cacheRecord(makePlan(), "01".repeat(32)));
+      policyCalculation.resolve(makePlan());
       await policyCalculation.promise;
     });
     await waitFor(() => expect(completedButton.disabled).toBe(false));

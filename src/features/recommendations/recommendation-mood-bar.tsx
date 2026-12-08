@@ -21,7 +21,7 @@ export function RecommendationMoodBar({
 }: Readonly<{
   mood: RecommendationMood | null;
   /** Works in the ranked plan that meet the mood, after today's set-asides. */
-  candidateCount: number;
+  candidateCount?: number;
   unchanged?: boolean;
   dismissedCount: number;
   disabled: boolean;
@@ -63,7 +63,7 @@ export function RecommendationMoodBar({
         aria-live="polite"
         className="text-[length:var(--text-caption-size)] leading-[var(--line-height-body)] text-text-muted empty:hidden"
       >
-        {mood === null
+        {mood === null || candidateCount === undefined
           ? ""
           : [
               strings.basis(strings.labels[mood], candidateCount),

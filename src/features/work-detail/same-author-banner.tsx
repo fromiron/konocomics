@@ -5,48 +5,35 @@ import { GenreChips } from "@/components/media/genre-chips";
 import { BookCover } from "@/components/cover/BookCover";
 import { MediaShelf } from "@/components/media/media-shelf";
 import { RankingCard } from "@/components/media/ranking-card";
-import type { Work } from "@/domain/catalog/types";
+import type { WorkDetailAsset } from "./detail-asset";
 import { explanationLexicon, workDetailStrings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 import { SectionHeading } from "@/components/layout/section-heading";
 
 type SameAuthorSectionProps = Readonly<{
-  authors: readonly string[];
-  sharedAuthorsByWorkId: ReadonlyMap<string, readonly string[]>;
-  featured: Work | null;
-  others: readonly Work[];
+  section: NonNullable<WorkDetailAsset["sameAuthor"]>;
   coverUrlOf(workId: string): string | null | undefined;
   /** Grounded one-line context for the featured work (reviews, or status and volumes). */
   featuredMeta: string;
   onCoverVisible(workId: string): void;
 }>;
 
-function genreThemeLabels(work: Work) {
-  return [
-    ...work.genres,
-    ...work.themes.filter((theme) => theme.centrality === 2).map((theme) => theme.id),
-  ]
-    .slice(0, 3)
-    .map((id) => explanationLexicon.factorLabels[id]);
-}
-
 /** A full-width author panel with a featured book and a compact shelf of the rest. */
 export function SameAuthorSection({
-  authors,
-  sharedAuthorsByWorkId,
+  section,
   coverUrlOf,
-  featured,
   featuredMeta,
   onCoverVisible,
-  others,
 }: SameAuthorSectionProps) {
+  const { authors, featured, others } = section;
   const split = featured !== null && others.length > 0;
-  const featuredTags = featured === null ? [] : genreThemeLabels(featured);
+  const featuredTags =
+    featured === null ? [] : featured.tags.map((id) => explanationLexicon.factorLabels[id]);
   const multipleAuthors = authors.length > 1;
   const featuredAuthors =
     featured === null || !multipleAuthors
       ? ""
-      : workDetailStrings.sameAuthor.sharedCreators(sharedAuthorsByWorkId.get(featured.id) ?? []);
+      : workDetailStrings.sameAuthor.sharedCreators(featured.sharedAuthors);
   return (
     <section aria-labelledby="same-author-heading" className="grid gap-[var(--space-4)]">
       <SectionHeading
@@ -110,11 +97,9 @@ export function SameAuthorSection({
             title={workDetailStrings.sameAuthor.othersHeading}
           >
             {others.map((work) => {
-              const tags = genreThemeLabels(work);
+              const tags = work.tags.map((id) => explanationLexicon.factorLabels[id]);
               const sharedAuthors = multipleAuthors
-                ? workDetailStrings.sameAuthor.sharedCreators(
-                    sharedAuthorsByWorkId.get(work.id) ?? [],
-                  )
+                ? workDetailStrings.sameAuthor.sharedCreators(work.sharedAuthors)
                 : "";
               const metadata = [...(sharedAuthors === "" ? [] : [sharedAuthors]), ...tags];
               return (

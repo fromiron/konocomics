@@ -22,11 +22,7 @@ import {
   type ExportFileV1,
   type ImportPreviewV1,
 } from "@/infrastructure/db/export-v1";
-import type {
-  ExternalWorkRecord,
-  ProviderCacheRecord,
-  RecommendationCacheRecord,
-} from "@/infrastructure/db/records";
+import type { ExternalWorkRecord, ProviderCacheRecord } from "@/infrastructure/db/records";
 import type {
   AddIfAbsentResult,
   ExternalWorkRemovalResult,
@@ -35,7 +31,6 @@ import type {
 import { isMinimalPlannedUserWork } from "@/infrastructure/db/validation";
 
 const UPDATED_AT = "2026-08-14T10:00:00+09:00";
-const INPUT_HASH = "b".repeat(64);
 const ISBN = "9784091855312";
 const EXTERNAL_ID =
   "ext:rakuten:v1:ebbfe45c6734e41f113df7284b2e63fbdef2d285229e699a5109e835a26b88b6" as const;
@@ -67,29 +62,6 @@ const DEFAULT_POLICIES: RecommendationPolicies = {
   excludeIncomplete: false,
 };
 
-function createCacheRecord(): RecommendationCacheRecord {
-  return {
-    schemaVersion: 1,
-    engineVersion: "taste-v1",
-    inputHash: INPUT_HASH,
-    plan: [
-      {
-        workId: "recommended-work",
-        tasteScore: 0.84,
-        confidence: 0.72,
-        confidenceLevel: "normal",
-        bestAnchorId: "one",
-        contributions: [],
-        penaltiesApplied: [],
-        isDiscovery: false,
-        majorThemeKey: "adventure",
-        seriesGroupId: "recommended-work",
-      },
-    ],
-    computedAt: UPDATED_AT,
-  };
-}
-
 function createProviderRecord(): ProviderCacheRecord {
   return {
     workId: "provider-work",
@@ -120,10 +92,8 @@ class TestPersistence implements Persistence {
   savedAdjustments: ProfileAdjustments | null = null;
   savedPolicies: RecommendationPolicies | null = null;
   savedUserWork: UserWorkRecord | null = null;
-  savedCache: RecommendationCacheRecord | null = null;
   savedProviderCache: ProviderCacheRecord | null = null;
   savedExternalWork: ExternalWorkRecord | null = null;
-  private cache = new Map<string, RecommendationCacheRecord>();
   private providerCache = new Map<string, ProviderCacheRecord>();
   private externalWorks = new Map<string, ExternalWorkRecord>();
 
@@ -282,16 +252,6 @@ class TestPersistence implements Persistence {
     this.recommendationPolicies = structuredClone(policies);
   }
 
-  async getRecommendationCache(inputHash: string): Promise<RecommendationCacheRecord | null> {
-    this.calls.push("getRecommendationCache");
-    return structuredClone(this.cache.get(inputHash) ?? null);
-  }
-
-  async saveRecommendationCache(record: RecommendationCacheRecord): Promise<void> {
-    this.savedCache = structuredClone(record);
-    this.cache.set(record.inputHash, structuredClone(record));
-  }
-
   async getProviderCache(isbn: string): Promise<ProviderCacheRecord | null> {
     this.calls.push("getProviderCache");
     return structuredClone(this.providerCache.get(isbn) ?? null);
@@ -350,7 +310,6 @@ class TestPersistence implements Persistence {
     this.profileAdjustments = structuredClone(preview.file.profile.adjustments);
     this.recommendationPolicies = structuredClone(preview.file.profile.policies);
     this.completedAt = preview.file.profile.onboardingCompletedAt;
-    this.cache.clear();
     this.providerCache.clear();
     return {
       kind: "applied",
@@ -364,7 +323,7 @@ class TestPersistence implements Persistence {
           recommendationCache: 0,
           providerCache: 0,
         },
-        meta: { schemaVersion: 2, catalogVersion: currentCatalog.catalogVersion },
+        meta: { schemaVersion: 3, catalogVersion: currentCatalog.catalogVersion },
       },
     };
   }
@@ -378,7 +337,6 @@ class TestPersistence implements Persistence {
     this.profileAdjustments = { axes: {}, themes: {} };
     this.recommendationPolicies = structuredClone(DEFAULT_POLICIES);
     this.completedAt = null;
-    this.cache.clear();
     this.providerCache.clear();
     return {
       kind: "applied",
@@ -392,7 +350,7 @@ class TestPersistence implements Persistence {
           recommendationCache: 0,
           providerCache: 0,
         },
-        meta: { schemaVersion: 2, catalogVersion: currentCatalogVersion },
+        meta: { schemaVersion: 3, catalogVersion: currentCatalogVersion },
       },
     };
   }
@@ -451,18 +409,15 @@ function PersistenceProbe() {
   const {
     adjustments,
     getProviderCache,
-    getRecommendationCache,
     hasProfile,
     policies,
     removeMinimalPlannedUserWork,
     savePolicies,
     saveProviderCache,
     saveProfileAdjustments,
-    saveRecommendationCache,
     saveUserWork,
     userWorks,
   } = usePersistence();
-  const [cachedWorkId, setCachedWorkId] = useState("");
   const [providerCaption, setProviderCaption] = useState("");
   const [removalResult, setRemovalResult] = useState("");
 
@@ -476,7 +431,6 @@ function PersistenceProbe() {
       <output data-testid="removal-result">{removalResult}</output>
       <output data-testid="adjustments">{JSON.stringify(adjustments)}</output>
       <output data-testid="policies">{JSON.stringify(policies)}</output>
-      <output data-testid="cached-work-id">{cachedWorkId}</output>
       <output data-testid="provider-caption">{providerCaption}</output>
       <button
         type="button"
@@ -532,19 +486,6 @@ function PersistenceProbe() {
         }
       >
         save work
-      </button>
-      <button type="button" onClick={() => void saveRecommendationCache(createCacheRecord())}>
-        save cache
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          void getRecommendationCache(INPUT_HASH).then((record) => {
-            setCachedWorkId(record?.plan[0]?.workId ?? "");
-          })
-        }
-      >
-        load cache
       </button>
     </>
   );
@@ -765,7 +706,7 @@ describe("PersistenceProvider profile state", () => {
     });
   });
 
-  it("exposes policy, user-work, recommendation-cache, and provider-cache operations", async () => {
+  it("exposes policy, user-work, and provider-cache operations", async () => {
     const persistence = new TestPersistence(
       positiveRecords(["one", "two", "three", "four", "five"]),
       { axes: {}, themes: {} },
@@ -786,7 +727,6 @@ describe("PersistenceProvider profile state", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "save policies" }));
     fireEvent.click(screen.getByRole("button", { name: "save work" }));
-    fireEvent.click(screen.getByRole("button", { name: "save cache" }));
     fireEvent.click(screen.getByRole("button", { name: "save provider cache" }));
 
     await waitFor(() => {
@@ -801,16 +741,8 @@ describe("PersistenceProvider profile state", () => {
         workId: "new-work",
         readingState: "planned",
       });
-      expect(persistence.savedCache).toEqual(createCacheRecord());
       expect(persistence.savedProviderCache).toEqual(createProviderRecord());
     });
-
-    fireEvent.click(screen.getByRole("button", { name: "load cache" }));
-
-    await waitFor(() => {
-      expect(screen.getByTestId("cached-work-id").textContent).toBe("recommended-work");
-    });
-    expect(persistence.calls).toContain("getRecommendationCache");
 
     fireEvent.click(screen.getByRole("button", { name: "load provider cache" }));
     await waitFor(() => {

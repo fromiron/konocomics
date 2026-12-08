@@ -10,7 +10,7 @@ import { Suspense } from "react";
 
 import { Button } from "@/components/design-system/button";
 import { AppShell } from "@/components/nav/app-shell";
-import { PersonalCatalogProvider } from "@/features/catalog/personal-catalog-provider";
+import { RoutedPersonalCatalogProvider } from "@/features/catalog/personal-catalog-provider";
 import { LazyCatalogIdentityProvider } from "@/features/catalog/catalog-provider";
 import { PersistenceProvider } from "@/infrastructure/db";
 import { accentBootScript } from "@/infrastructure/display-preferences";
@@ -111,13 +111,13 @@ function RootDocument() {
       <body>
         <LazyCatalogIdentityProvider>
           <PersistenceProvider>
-            <PersonalCatalogProvider>
+            <RoutedPersonalCatalogProvider>
               <Suspense fallback={<GlobalPending />}>
                 <AppShell>
                   <Outlet />
                 </AppShell>
               </Suspense>
-            </PersonalCatalogProvider>
+            </RoutedPersonalCatalogProvider>
           </PersistenceProvider>
         </LazyCatalogIdentityProvider>
         <Scripts />

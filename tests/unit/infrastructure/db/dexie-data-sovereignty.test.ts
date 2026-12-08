@@ -9,19 +9,18 @@ import type { KonocomicsDatabase } from "@/infrastructure/db/database";
 import { DexiePersistenceBackend } from "@/infrastructure/db/dexie-backend";
 import { UserWorkConflictError } from "@/infrastructure/db/backend";
 import { MemoryPersistenceBackend } from "@/infrastructure/db/memory-backend";
-import type { RuntimeMetaV2, UserDataSnapshot } from "@/infrastructure/db/export-v1";
+import type { RuntimeMeta, UserDataSnapshot } from "@/infrastructure/db/export-v1";
 import type {
   ExternalWorkRecord,
   MetaRecord,
   ProfileRecord,
   ProviderCacheRecord,
-  RecommendationCacheRecord,
 } from "@/infrastructure/db/records";
 
 const UPDATED_AT = "2026-08-14T10:00:00+09:00";
 const EXTERNAL_ID =
   "ext:rakuten:v1:ebbfe45c6734e41f113df7284b2e63fbdef2d285229e699a5109e835a26b88b6" as const;
-const RUNTIME_META: RuntimeMetaV2 = { schemaVersion: 2, catalogVersion: "catalog-current" };
+const RUNTIME_META: RuntimeMeta = { schemaVersion: 3, catalogVersion: "catalog-current" };
 
 type Key = string;
 
@@ -95,7 +94,7 @@ class AtomicDatabaseHarness {
   readonly externalWorks: FakeTable<ExternalWorkRecord>;
   readonly profile: FakeTable<ProfileRecord>;
   readonly onboardingDraft: FakeTable<OnboardingDraft>;
-  readonly recommendationCache: FakeTable<RecommendationCacheRecord>;
+  readonly recommendationCache: FakeTable<{ inputHash: string }>;
   readonly providerCache: FakeTable<ProviderCacheRecord>;
   readonly meta: FakeTable<MetaRecord>;
 
@@ -104,7 +103,7 @@ class AtomicDatabaseHarness {
     externalWorks: ExternalWorkRecord[];
     profile: ProfileRecord[];
     onboardingDraft: OnboardingDraft[];
-    recommendationCache: RecommendationCacheRecord[];
+    recommendationCache: { inputHash: string }[];
     providerCache: ProviderCacheRecord[];
     meta: MetaRecord[];
   }) {
@@ -179,7 +178,7 @@ function draft(): OnboardingDraft {
   };
 }
 
-function cacheRecord(): RecommendationCacheRecord {
+function cacheRecord() {
   return {
     schemaVersion: 1,
     engineVersion: "taste-v1",
@@ -294,7 +293,7 @@ describe("Dexie data-sovereignty transactions", () => {
       recommendationCache: [],
       providerCache: [],
       meta: [
-        { key: "schemaVersion", value: 2 },
+        { key: "schemaVersion", value: 3 },
         { key: "catalogVersion", value: "catalog-current" },
       ],
     });

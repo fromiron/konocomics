@@ -17,11 +17,11 @@ import {
   type ConfirmedAddIfAbsentResult,
 } from "./backend";
 import {
-  runtimeMetaV2,
+  createRuntimeMeta,
   validateUserDataSnapshot,
   type DataMutationReadback,
   type RawUserDataSnapshot,
-  type RuntimeMetaV2,
+  type RuntimeMeta,
   type UserDataSnapshot,
 } from "./export-v1";
 import {
@@ -31,7 +31,7 @@ import {
   hasValidExternalWorkIdentity,
   mergeExternalWorkOnInsert,
 } from "./external-work";
-import type { ExternalWorkRecord, ProviderCacheRecord, RecommendationCacheRecord } from "./records";
+import type { ExternalWorkRecord, ProviderCacheRecord } from "./records";
 import {
   createOnboardingCommit,
   hasUpdatedAt,
@@ -45,8 +45,6 @@ import {
   parseProfileAdjustments,
   parseProviderCacheIsbn,
   parseProviderCacheRecord,
-  parseRecommendationCacheRecord,
-  parseRecommendationInputHash,
   parseRecommendationPolicies,
   parseUserWork,
   parseUserWorks,
@@ -60,7 +58,6 @@ export class MemoryPersistenceBackend implements PersistenceBackend {
   private onboardingCompletedAt: string | null = null;
   private profileAdjustments: ProfileAdjustments | null = null;
   private recommendationPolicies: RecommendationPolicies | null = null;
-  private recommendationCache = new Map<string, RecommendationCacheRecord>();
   private providerCache = new Map<string, ProviderCacheRecord>();
   private externalWorks = new Map<string, ExternalWorkRecord>();
   private userWorks = new Map<string, UserWorkRecord>();
@@ -280,17 +277,6 @@ export class MemoryPersistenceBackend implements PersistenceBackend {
     this.recommendationPolicies = parseRecommendationPolicies(policies);
   }
 
-  async getRecommendationCache(inputHash: string): Promise<RecommendationCacheRecord | null> {
-    const validatedHash = parseRecommendationInputHash(inputHash);
-    const record = this.recommendationCache.get(validatedHash);
-    return record === undefined ? null : parseRecommendationCacheRecord(record, validatedHash);
-  }
-
-  async setRecommendationCache(record: RecommendationCacheRecord): Promise<void> {
-    const validatedRecord = parseRecommendationCacheRecord(record);
-    this.recommendationCache.set(validatedRecord.inputHash, validatedRecord);
-  }
-
   async getProviderCache(isbn: string): Promise<ProviderCacheRecord | null> {
     const validatedIsbn = parseProviderCacheIsbn(isbn);
     const record = this.providerCache.get(validatedIsbn);
@@ -329,10 +315,10 @@ export class MemoryPersistenceBackend implements PersistenceBackend {
 
   async replaceUserData(
     snapshot: UserDataSnapshot,
-    runtimeMeta: RuntimeMetaV2,
+    runtimeMeta: RuntimeMeta,
   ): Promise<DataMutationReadback> {
     const validatedSnapshot = await validateUserDataSnapshot(snapshot);
-    const validatedMeta = runtimeMetaV2(runtimeMeta.catalogVersion);
+    const validatedMeta = createRuntimeMeta(runtimeMeta.catalogVersion);
     const nextUserWorks = new Map(
       validatedSnapshot.userWorks.map((record) => [record.workId, record] as const),
     );
@@ -346,7 +332,6 @@ export class MemoryPersistenceBackend implements PersistenceBackend {
     this.recommendationPolicies = validatedSnapshot.profile.policies;
     this.onboardingCompletedAt = validatedSnapshot.profile.onboardingCompletedAt;
     this.onboardingDraft = validatedSnapshot.onboardingDraft;
-    this.recommendationCache = new Map();
     this.providerCache = new Map();
 
     return {
@@ -355,22 +340,21 @@ export class MemoryPersistenceBackend implements PersistenceBackend {
         externalWorks: this.externalWorks.size,
         profile: 2 + (this.onboardingCompletedAt === null ? 0 : 1),
         onboardingDraft: this.onboardingDraft === null ? 0 : 1,
-        recommendationCache: this.recommendationCache.size,
+        recommendationCache: 0,
         providerCache: this.providerCache.size,
       },
       meta: validatedMeta,
     };
   }
 
-  async clearAllData(runtimeMeta: RuntimeMetaV2): Promise<DataMutationReadback> {
-    const validatedMeta = runtimeMetaV2(runtimeMeta.catalogVersion);
+  async clearAllData(runtimeMeta: RuntimeMeta): Promise<DataMutationReadback> {
+    const validatedMeta = createRuntimeMeta(runtimeMeta.catalogVersion);
     this.userWorks = new Map();
     this.externalWorks = new Map();
     this.profileAdjustments = null;
     this.recommendationPolicies = null;
     this.onboardingCompletedAt = null;
     this.onboardingDraft = null;
-    this.recommendationCache = new Map();
     this.providerCache = new Map();
     return {
       counts: {
@@ -416,19 +400,6 @@ export class MemoryPersistenceBackend implements PersistenceBackend {
 
   synchronizeRecommendationPolicies(value: unknown): void {
     this.recommendationPolicies = parseRecommendationPolicies(value);
-  }
-
-  /**
-   * Mirrors a record the caller has already parsed for this hash. A plan is thousands of entries,
-   * so it is validated once per read or write rather than again here.
-   */
-  synchronizeRecommendationCache(inputHash: string, value: RecommendationCacheRecord | null): void {
-    const validatedHash = parseRecommendationInputHash(inputHash);
-    if (value === null) {
-      this.recommendationCache.delete(validatedHash);
-      return;
-    }
-    this.recommendationCache.set(validatedHash, value);
   }
 
   synchronizeProviderCache(isbn: string, value: ProviderCacheRecord | null): void {

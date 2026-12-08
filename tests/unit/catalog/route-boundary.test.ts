@@ -205,7 +205,15 @@ const contracts = [
       expect(landingProjectionSchema.parse(landingJson).catalogVersion).toBe(
         catalogJson.catalogVersion,
       );
-      expect(source("src/routes/recommendations.tsx")).toMatch(/<StaticAssetCatalogProvider[\s>]/u);
+      for (const route of ["src/routes/recommendations.tsx", "src/routes/works/$workId.tsx"]) {
+        expect(source(route)).not.toMatch(
+          /BundledCatalogProvider|StaticAssetCatalogProvider|useCatalogIdentity/u,
+        );
+      }
+      expect(source("src/features/recommendations/recommendation-plan.worker.ts")).toContain(
+        "loadCompleteCatalog",
+      );
+      expect(source("src/routes/works/$workId.tsx")).toContain("loadWorkDetail");
       expect(source("src/routes/__root.tsx")).not.toContain(
         "@/data/generated/catalog-identity-v1.json",
       );
