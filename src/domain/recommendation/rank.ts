@@ -24,6 +24,7 @@ import {
   sortScoredRecommendations,
 } from "./ordering";
 import { prepareNegativePenaltyScorer } from "./penalty";
+import { createSimilarityKernel } from "./similarity";
 import type {
   GroupContribution,
   RecommendationPlanEntry,
@@ -109,25 +110,28 @@ function normalizeContribution(entry: GroupContribution): GroupContribution | nu
   return {
     ...entry,
     value,
-    anchorWorkIds: [...new Set(entry.anchorWorkIds)].sort(compareText),
+    anchorWorkIds:
+      entry.anchorWorkIds.length < 2
+        ? [...entry.anchorWorkIds]
+        : [...new Set(entry.anchorWorkIds)].sort(compareText),
   };
 }
 
 function sortContributions(entries: readonly GroupContribution[]) {
-  return entries
-    .flatMap<GroupContribution>((entry) => {
-      const normalized = normalizeContribution(entry);
-      return normalized === null ? [] : [normalized];
-    })
-    .sort(
-      (left, right) =>
-        Math.abs(right.value) - Math.abs(left.value) ||
-        compareText(left.source, right.source) ||
-        compareText(left.group, right.group) ||
-        compareText(left.factorId, right.factorId) ||
-        compareText(left.axisPreferenceDirection ?? "", right.axisPreferenceDirection ?? "") ||
-        compareText(left.anchorWorkIds.join("\u0000"), right.anchorWorkIds.join("\u0000")),
-    );
+  const normalized: GroupContribution[] = [];
+  for (const entry of entries) {
+    const contribution = normalizeContribution(entry);
+    if (contribution !== null) normalized.push(contribution);
+  }
+  return normalized.sort(
+    (left, right) =>
+      Math.abs(right.value) - Math.abs(left.value) ||
+      compareText(left.source, right.source) ||
+      compareText(left.group, right.group) ||
+      compareText(left.factorId, right.factorId) ||
+      compareText(left.axisPreferenceDirection ?? "", right.axisPreferenceDirection ?? "") ||
+      compareText(left.anchorWorkIds.join("\u0000"), right.anchorWorkIds.join("\u0000")),
+  );
 }
 
 function baselineContribution(weight: number): GroupContribution {
@@ -302,8 +306,9 @@ export function* buildRecommendationPlanSteps(
     input.context,
   );
   const profileConfidence = calculateProfileConfidence(catalogRecords);
-  const positiveAnchorScoreFor = preparePositiveAnchorScorer(anchors);
-  const negativePenaltiesFor = prepareNegativePenaltyScorer(catalogRecords, worksById);
+  const kernel = createSimilarityKernel();
+  const positiveAnchorScoreFor = preparePositiveAnchorScorer(anchors, kernel);
+  const negativePenaltiesFor = prepareNegativePenaltyScorer(catalogRecords, worksById, kernel);
   const scored: ScoredRecommendation[] = [];
   for (const [index, work] of candidates.entries()) {
     const result = scoreCandidate({

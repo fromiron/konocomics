@@ -1,12 +1,15 @@
 import { isFactorBackedNegativeReason } from "./constants";
 import type { UserWorkRecord } from "./types";
-import { AXIS_IDS, THEME_TAGS } from "../catalog/constants";
+import { AXIS_IDS } from "../catalog/constants";
 import type { Work } from "../catalog/types";
 
 export type ConfidenceLevel = "high" | "normal" | "low";
 
 function canonicalSum(values: readonly number[]) {
-  return [...values].sort((left, right) => left - right).reduce((total, value) => total + value, 0);
+  const sorted = [...values].sort((left, right) => left - right);
+  let total = 0;
+  for (const value of sorted) total += value;
+  return total;
 }
 
 function isPositiveAnchor(record: UserWorkRecord) {
@@ -44,17 +47,18 @@ export function calculateProfileConfidence(records: readonly UserWorkRecord[]) {
 }
 
 export function calculateAverageFactorConfidence(work: Work) {
-  const confidences = AXIS_IDS.flatMap((axisId) => {
+  const confidences: number[] = [];
+  for (const axisId of AXIS_IDS) {
     const factor = work.axes[axisId];
-    return factor.state === "known" ? [factor.confidence] : [];
-  });
-
-  confidences.push(
-    ...THEME_TAGS.flatMap((themeId) => {
-      const theme = work.themes.find((candidate) => candidate.id === themeId);
-      return theme === undefined ? [] : [theme.confidence];
-    }),
-  );
+    if (factor.state === "known") confidences.push(factor.confidence);
+  }
+  // The first entry per Theme counts once; `canonicalSum` makes the order irrelevant.
+  const themeIds = new Set<string>();
+  for (const theme of work.themes) {
+    if (themeIds.has(theme.id)) continue;
+    themeIds.add(theme.id);
+    confidences.push(theme.confidence);
+  }
 
   if (confidences.length === 0) {
     return 0;

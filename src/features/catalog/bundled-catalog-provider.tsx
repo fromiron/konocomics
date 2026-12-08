@@ -3,15 +3,18 @@
 import type { ReactNode } from "react";
 
 import catalogJson from "@/data/generated/catalog-v1.json";
-import { catalogV1Schema } from "@/domain/catalog/schema";
+import type { CatalogV1 } from "@/domain/catalog/types";
 
 import { catalogMatchesIdentity } from "./catalog-identity";
 import { CatalogFailure, CatalogProvider, useCatalogIdentity } from "./catalog-provider";
 import { setValidatedSessionCatalog } from "./validated-catalog-cache";
 
-const catalogResult = catalogV1Schema.safeParse(catalogJson);
-if (catalogResult.success && typeof window !== "undefined") {
-  setValidatedSessionCatalog(catalogResult.data);
+// Part of the build, not an external input: the build parses this file with `catalogV1Schema`
+// (vite.config.ts) and a unit test keeps that parse a no-op, so the browser does not validate it
+// again.
+const bundledCatalog = catalogJson as unknown as CatalogV1;
+if (typeof window !== "undefined") {
+  setValidatedSessionCatalog(bundledCatalog);
 }
 
 type BundledCatalogProviderProps = Readonly<{
@@ -20,9 +23,9 @@ type BundledCatalogProviderProps = Readonly<{
 
 export function BundledCatalogProvider({ children }: BundledCatalogProviderProps) {
   const identity = useCatalogIdentity();
-  if (!catalogResult.success || !catalogMatchesIdentity(catalogResult.data, identity)) {
+  if (!catalogMatchesIdentity(bundledCatalog, identity)) {
     return <CatalogFailure />;
   }
 
-  return <CatalogProvider catalog={catalogResult.data}>{children}</CatalogProvider>;
+  return <CatalogProvider catalog={bundledCatalog}>{children}</CatalogProvider>;
 }

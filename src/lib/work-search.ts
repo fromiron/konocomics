@@ -11,6 +11,23 @@ import { WORK_QUERY_MAX_LENGTH } from "./search-query";
 
 const FUZZY_THRESHOLD = 0.3;
 
+/**
+ * A fuzzy match within the threshold has at most `edits` errors, so at least one of `edits + 1`
+ * slices of the query appears literally in it. Only documents containing a slice need the costly
+ * approximate match; Fuse scores each document on its own, so results and order do not change.
+ */
+function literalSlices(query: string) {
+  let edits = 0;
+  while ((edits + 1) / query.length <= FUZZY_THRESHOLD) edits += 1;
+  const count = edits + 1;
+  return Array.from({ length: count }, (_, index) =>
+    query.slice(
+      Math.floor((index * query.length) / count),
+      Math.floor(((index + 1) * query.length) / count),
+    ),
+  );
+}
+
 export function normalizeWorkQuery(value: string) {
   return normalizeTitle(value).kanaFolded.replace(/\s+/gu, "");
 }
@@ -53,7 +70,6 @@ export function workSearchText(work: Work) {
 
 export function createWorkSearchIndex(works: readonly Work[], defaultLimit: number) {
   let documents: SearchDocument[] | undefined;
-  let fuse: Fuse<SearchDocument> | undefined;
 
   return {
     search(query: string, limit = defaultLimit): Work[] {
@@ -88,12 +104,18 @@ export function createWorkSearchIndex(works: readonly Work[], defaultLimit: numb
         normalized.length > 32
       )
         return matches;
-      fuse ??= new Fuse(documents, {
-        keys: ["normalizedText"],
-        threshold: FUZZY_THRESHOLD,
-        ignoreLocation: true,
-        shouldSort: true,
-      });
+      const slices = literalSlices(normalized);
+      const fuse = new Fuse(
+        documents.filter(({ normalizedText }) =>
+          slices.some((slice) => normalizedText.includes(slice)),
+        ),
+        {
+          keys: ["normalizedText"],
+          threshold: FUZZY_THRESHOLD,
+          ignoreLocation: true,
+          shouldSort: true,
+        },
+      );
       const matchedIds = new Set(matches.map((work) => work.id));
       for (const { item } of fuse.search(normalized, { limit })) {
         if (!matchedIds.has(item.work.id)) matches.push(item.work);

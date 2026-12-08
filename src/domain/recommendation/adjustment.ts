@@ -154,6 +154,7 @@ export function calculateExplicitAdjustment(
 
   for (const themeId of THEME_TAGS) {
     const preference = adjustments.themes[themeId];
+    if (preference === undefined) continue;
     const theme = work.themes.find((candidate) => candidate.id === themeId);
     if (preference === "exclude") {
       if (theme?.centrality === 1) {

@@ -22,7 +22,6 @@ import { controlSpring } from "@/components/design-system/spring-selection";
 import { useLiveReducedMotion } from "@/components/motion/use-live-reduced-motion";
 import { pageEntryFadeProps, usePageEntryMotion } from "@/components/motion/use-page-entry-motion";
 import { useSaveConfirmation } from "@/components/motion/use-save-confirmation";
-import recommendationContextJson from "@/data/generated/recommendation-context-v1.json";
 import { confirmedSeriesVolumeCounts } from "@/domain/catalog/series";
 import { GENRE_TAGS, THEME_TAGS } from "@/domain/catalog/constants";
 import { normalizeIsbn } from "@/domain/catalog/normalize";
@@ -35,7 +34,7 @@ import {
 } from "@/domain/profile/catalog-profile";
 import { summarizeMangaDna } from "@/domain/profile/dna-summary";
 import type { Reaction, ReadingState, UserWorkRecord } from "@/domain/profile/types";
-import { recommendationContextSchema } from "@/domain/recommendation/context-schema";
+import { bundledRecommendationContext } from "@/features/catalog/bundled-recommendation-context";
 import { scoreWorkCompatibility } from "@/domain/recommendation/rank";
 import { selectContrastingWorks } from "@/domain/recommendation/contrast";
 import { selectRelatedWorks } from "@/domain/recommendation/related";
@@ -81,8 +80,6 @@ import {
   explanationLexicon,
 } from "@/lib/strings";
 
-const parsedRecommendationContext =
-  recommendationContextSchema.safeParse(recommendationContextJson);
 const REACTIONS = ["favorite", "liked", "neutral", "disliked"] as const;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
@@ -203,18 +200,14 @@ function seriesVolumeCount(catalog: CatalogV1, workId: string) {
   return (
     confirmedSeriesVolumeCounts(
       catalog,
-      (id) =>
-        parsedRecommendationContext.success
-          ? parsedRecommendationContext.data.constraintByWorkId[id]?.volumeCount
-          : undefined,
+      (id) => bundledRecommendationContext.constraintByWorkId[id]?.volumeCount,
       [workId],
     ).get(workId) ?? 0
   );
 }
 
 function sameAuthorMeta(catalog: CatalogV1, work: Work) {
-  const context = parsedRecommendationContext.success ? parsedRecommendationContext.data : null;
-  const market = context?.marketSnapshot.byWorkId[work.id];
+  const market = bundledRecommendationContext.marketSnapshot.byWorkId[work.id];
   if (market?.reviewAverage !== undefined && market.reviewCount !== undefined) {
     return workDetailStrings.sameAuthor.reviews(market.reviewAverage, market.reviewCount);
   }
@@ -242,12 +235,7 @@ function compatibilityFor(options: {
     // Only a work the engine could score invites the reader to build a profile.
     return work.eligibility.recommendationEligible ? { kind: "noProfile" } : { kind: "hidden" };
   }
-  if (
-    records === undefined ||
-    adjustments === undefined ||
-    policies === undefined ||
-    !parsedRecommendationContext.success
-  ) {
+  if (records === undefined || adjustments === undefined || policies === undefined) {
     return { kind: "unavailable" };
   }
 
@@ -258,7 +246,7 @@ function compatibilityFor(options: {
         records: [...records],
         adjustments,
         policies,
-        context: parsedRecommendationContext.data,
+        context: bundledRecommendationContext,
       },
       workId,
     );
@@ -905,10 +893,10 @@ function WorkDetailContent({ catalog, work }: Readonly<{ catalog: CatalogV1; wor
   );
   const sameAuthor = useMemo(
     () =>
-      selectSameAuthorWorks(catalog, work, (workId) =>
-        parsedRecommendationContext.success
-          ? parsedRecommendationContext.data.marketSnapshot.byWorkId[workId]?.reviewCount
-          : undefined,
+      selectSameAuthorWorks(
+        catalog,
+        work,
+        (workId) => bundledRecommendationContext.marketSnapshot.byWorkId[workId]?.reviewCount,
       ),
     [catalog, work],
   );

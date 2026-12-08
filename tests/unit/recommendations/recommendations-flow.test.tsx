@@ -19,6 +19,7 @@ import type { RecommendationPlanEntry } from "@/domain/recommendation/types";
 import { resetMoodSession } from "@/features/recommendations/mood-session";
 import type { RecommendationMotionListProps } from "@/features/recommendations/recommendation-motion-list";
 import { RecommendationsFlow as RecommendationsFlowComponent } from "@/features/recommendations/recommendations-flow";
+import { resetSessionPlan } from "@/features/recommendations/session-plan";
 import type * as PersistenceModule from "@/infrastructure/db";
 import { parseExternalWork, parseUserWork } from "@/infrastructure/db/validation";
 import { onboardingStrings, recommendationStrings } from "@/lib/strings";
@@ -431,6 +432,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetMoodSession();
+  resetSessionPlan();
   vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();

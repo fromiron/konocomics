@@ -96,6 +96,7 @@ import {
 import { loadRecommendationMotionList } from "./recommendation-motion-loader";
 import { RecommendationsLoadingPage, RecommendationsSkeleton } from "./recommendations-skeleton";
 import { RecommendationShelfCard, rankingShelfCardId } from "./recommendation-shelf-card";
+import { recallSessionPlan, rememberSessionPlan } from "./session-plan";
 import type {
   RecommendationMotionItem,
   RecommendationMotionListProps,
@@ -844,8 +845,11 @@ export function RecommendationsFlow({
         }
       }, 200);
 
+      let unsavedPlan: RecommendationPlanEntry[] | null = null;
       try {
-        const cached = options.allowCache ? await getRecommendationCache(inputHash) : null;
+        const cached = !options.allowCache
+          ? null
+          : (recallSessionPlan(inputHash) ?? (await getRecommendationCache(inputHash)));
         if (calculationSequence.current !== sequence) return false;
         const cachedPlanIsUsable =
           cached !== null && planReferencesCurrentInput(cached.plan, input);
@@ -856,15 +860,8 @@ export function RecommendationsFlow({
           throw new Error("Recommendation plan does not match the current catalog context");
         }
         const nextVisible = selectRecommendationPlanEntries(nextPlan, input.policies);
-        if (!cachedPlanIsUsable) {
-          void saveRecommendationCache({
-            schemaVersion: RECOMMENDATION_CACHE_SCHEMA_VERSION,
-            engineVersion: RECOMMENDATION_ENGINE_VERSION,
-            inputHash,
-            plan: nextPlan,
-            computedAt: new Date().toISOString(),
-          }).catch(() => undefined);
-        }
+        if (!cachedPlanIsUsable) unsavedPlan = nextPlan;
+        rememberSessionPlan({ inputHash, plan: nextPlan });
         if (
           isInitialCalculation &&
           performance.now() - startedAt >= 200 &&
@@ -900,6 +897,17 @@ export function RecommendationsFlow({
         return false;
       } finally {
         window.clearTimeout(skeletonTimer);
+        if (unsavedPlan !== null) {
+          const record = {
+            schemaVersion: RECOMMENDATION_CACHE_SCHEMA_VERSION,
+            engineVersion: RECOMMENDATION_ENGINE_VERSION,
+            inputHash,
+            plan: unsavedPlan,
+            computedAt: new Date().toISOString(),
+          };
+          // Saving validates and copies the whole plan; let the list paint first.
+          window.setTimeout(() => void saveRecommendationCache(record).catch(() => undefined), 0);
+        }
         if (calculationSequence.current === sequence) {
           calculationInFlight.current = false;
           setShowSkeleton(false);

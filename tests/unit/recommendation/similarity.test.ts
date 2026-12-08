@@ -7,7 +7,7 @@ import {
   calculateAxisValueSimilarity,
   calculateGenreGroupSimilarity,
   calculateThemeGroupSimilarity,
-  prepareWorkSimilarityScorer,
+  createSimilarityKernel,
   workSimilarity,
 } from "@/domain/recommendation/similarity";
 import { createTestAxes, createTestWork } from "../../helpers/catalog";
@@ -41,13 +41,13 @@ describe("recommendation similarity", () => {
         darkness: { state: "known", value: 2, confidence: 0.8 },
       }),
     });
-    const score = prepareWorkSimilarityScorer();
+    const kernel = createSimilarityKernel();
     for (const [a, b] of [
       [left, right],
       [right, left],
       [left, left],
     ] as const) {
-      expect(score(a, b)).toBe(workSimilarity(a, b).score);
+      expect(kernel.score(kernel.compile(a), kernel.compile(b))).toBe(workSimilarity(a, b).score);
     }
   });
 

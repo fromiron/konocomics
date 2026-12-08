@@ -1,6 +1,6 @@
 import type { Work } from "../catalog/types";
 import { compareFloatingPoint, compareText } from "./math";
-import { prepareWorkSimilarityScorer, workSimilarity } from "./similarity";
+import { createSimilarityKernel } from "./similarity";
 import type { SimilarityContribution } from "./types";
 
 export type RelatedWork = Readonly<{
@@ -19,11 +19,12 @@ export function selectRelatedWorks({
 }>): readonly RelatedWork[] {
   if (!source.eligibility.recommendationEligible) return [];
 
-  const scoreSimilarity = prepareWorkSimilarityScorer();
+  const kernel = createSimilarityKernel();
+  const compiledSource = kernel.compile(source);
   const ranked: Pick<RelatedWork, "work" | "score">[] = [];
   for (const work of candidates) {
     if (work.id === source.id || !work.eligibility.recommendationEligible) continue;
-    const score = scoreSimilarity(source, work);
+    const score = kernel.score(compiledSource, kernel.compile(work));
     if (compareFloatingPoint(score, 0.5) > 0) ranked.push({ work, score });
   }
   ranked.sort(
@@ -32,7 +33,7 @@ export function selectRelatedWorks({
 
   const result: RelatedWork[] = [];
   for (const { work, score } of ranked) {
-    const similarity = workSimilarity(source, work);
+    const similarity = kernel.similarity(compiledSource, kernel.compile(work));
     const contributions = similarity.contributions
       .filter((entry) => entry.value > 0 && similarity.groups[entry.group].coverageScale === 1)
       .sort(

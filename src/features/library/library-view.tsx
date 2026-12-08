@@ -11,9 +11,8 @@ import { NativeSelect } from "@/components/design-system/native-select";
 import { SegmentedControl } from "@/components/design-system/segmented-control";
 import { SummarySection, summaryLinkClassName } from "@/components/layout/summary-section";
 import { Notice } from "@/components/design-system/notice";
-import recommendationContextJson from "@/data/generated/recommendation-context-v1.json";
 import { confirmedSeriesVolumeCounts } from "@/domain/catalog/series";
-import { recommendationContextSchema } from "@/domain/recommendation/context-schema";
+import { bundledRecommendationContext } from "@/features/catalog/bundled-recommendation-context";
 import { parseExternalWorkId, type ExternalWorkId } from "@/domain/catalog/external-work";
 import { isbnIdentityKey } from "@/domain/catalog/normalize";
 import type { CatalogV1, Work } from "@/domain/catalog/types";
@@ -40,8 +39,6 @@ import { WorkSearchSheet, type LibraryAddOutcome, type LibraryAddState } from ".
 
 import { libraryWorkSearchText, normalizeLibraryQuery } from "./search";
 
-const parsedRecommendationContext =
-  recommendationContextSchema.safeParse(recommendationContextJson);
 const PAGE_SIZE = 24;
 export type { LibraryRow } from "./library-media-cards";
 type SelectedRow = Readonly<
@@ -175,10 +172,7 @@ export function LibraryView({
     () =>
       confirmedSeriesVolumeCounts(
         catalog,
-        (workId) =>
-          parsedRecommendationContext.success
-            ? parsedRecommendationContext.data.constraintByWorkId[workId]?.volumeCount
-            : undefined,
+        (workId) => bundledRecommendationContext.constraintByWorkId[workId]?.volumeCount,
         catalog.works.map((work) => work.id),
       ),
     [catalog],

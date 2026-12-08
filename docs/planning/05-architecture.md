@@ -118,6 +118,8 @@ deterministic Markdown 집계 리포트(stdout 또는 reports/local/)
 
 2026-09-11 상세 보완: `source_book_metadata`는 Work·ISBN이 일치하는 Volume의 선택적 `metadata`로만 생성하며 출처 URL·수집 시각을 포함한다. 화면에서 최신 API의 각 유효 항목을 우선하고 결측만 수집 서지로 보완한다. API 캐시에는 선택적 `publisherName`·`salesDate`를 추가해 원본을 유지하며 기존 레코드도 읽는다. 해당 필드가 없는 이전 캐시는 상세 진입 때 한 번 갱신한다. TTL·Dexie 버전·Export v1·두 server route·추천 산식은 변경하지 않는다. 수집 소개는 선택 출처를 표시하고 상업 정보나 팩터 근거를 만들지 않는다.
 
+2026-12-08 로딩·계산 성능: 번들에 import하는 `catalog-v1.json`·`recommendation-context-v1.json`은 외부 입력이 아니라 빌드 산출물이다. 빌드(`vite.config.ts`)가 zod schema로 검증하고 `tests/unit/catalog/route-boundary.test.ts`가 parse 결과와 원본의 동일성을 고정하므로 브라우저에서 다시 parse하지 않는다. 네트워크로 받는 정적 JSON·node 묶음과 저장소·Import 경계의 zod 검증은 유지한다. 추천 점수 계산은 작품을 tag bit mask·축 배열로 한 번 컴파일해 비교하며 산식·합산 순서·결과는 바꾸지 않는다.
+
 ### 2.1 Catalog 빌드 파이프라인 상세 (normalize-works)
 
 **제목 정규화 규칙** (검색 인덱스·그룹핑과 version-frozen external title v1이 공유):
@@ -284,6 +286,7 @@ db.version(2).stores({
 - 추가 모드의 일반 닫기는 draft를 보존한다. 명시적 폐기만 draft 단일 행을 삭제한다. 성공한 추가는 새 anchor가 `inputHash`를 바꾸지만 reveal marker와 최초 완료 시각은 바꾸지 않는다.
 - 호환 프로필 resolver는 현재 bundled Catalog 중 `recommendationEligible`인 서로 다른 favorite/liked record 수만 센다. `libraryOnly` 기록은 보존·표시하지만 프로필·DNA·입력 hash의 record payload·추천에는 쓰지 않는다. 전체 `catalogVersion` 변경은 추천 캐시를 한 번 무효화한다. 5개 이상이면 `profile.onboardingCompletedAt` 유무와 무관하게 usable profile, 5개 미만+marker 존재면 `add` recovery, 5개 미만+marker `null`이면 `firstRun`이다. recovery path는 first-run 트랜잭션을 다시 호출하지 않고 insert-only 추가만 허용한다.
 - recommendation cache의 `plan`은 점수 재계산 없는 백필을 위해 전체 정렬 후보를 보존한다. 각 항목은 공개 추천 결과(contributions 포함)와 `isDiscovery / majorThemeKey / seriesGroupId` 제약 metadata를 가지며 렌더링된 설명 문장은 저장하지 않는다. 최초 10개와 이후 백필은 같은 plan에서만 고른다.
+- (2026-12-08) 계산한 plan의 cache 저장은 목록을 먼저 그린 뒤 수행하고, 읽기·쓰기마다 zod 검증은 한 번이다. 마지막으로 표시한 plan은 같은 `inputHash`에 한해 현재 페이지 세션 메모리에서 재사용해 화면 재진입 때 저장소를 다시 읽지 않는다. reload·Import·전체 삭제는 이 메모리를 비운다.
 - `/recommendations`의 cache miss 계산은 browser module Worker에서 같은 순수 추천 함수를 호출한다. 화면 mount의 첫 요청만 검증 완료 `catalog + context`를 보내고 이후 요청은 `records + adjustments + policies`만 보낸다. 응답은 request ID로 대응하고 Worker crash·message 실패 시 pending 요청을 모두 실패 처리한 뒤 다음 요청에서 새 Worker를 만든다. Worker API가 없는 테스트 환경은 같은 함수를 동적 import해 결정론을 유지한다.
 - `inputHash` = `hash(engineVersion + catalogVersion + 정렬된 anchor·reaction + 부정 항목·disposition·이유 + adjustments + policies + 제외 workId 목록)`. 추천 재계산 판정의 단일 기준(`03` §5)이다. `updatedAt`·진행률·자유 positive text·추천 산식에 영향을 주지 않는 planned-only record는 hash에서 제외한다.
 - 추천 카드 피드백은 record 쓰기와 authoritative readback이 성공한 뒤에만 화면에 반영한다. `読んだ`는 completed + 선택 reaction(스킵 시 없음), `興味なし`는 hidden만 저장하고 기존 감상·진도를 보존하며 reaction·negativeReasons를 만들지 않는다(2026-10-09 #67; 2026-11-11부터 후속 시트 없이 「元に戻す」 Snackbar, `03` §5). 현재 세션은 기존 plan으로 백필하고 기존 계산 hash를 유지해 입력 변경 상태를 정직하게 표시하며, 재진입이나 명시적 更新에서 새 `inputHash`의 유효한 전체 plan cache를 재사용하고 cache miss일 때만 계산한다.

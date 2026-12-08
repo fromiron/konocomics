@@ -418,16 +418,17 @@ export class MemoryPersistenceBackend implements PersistenceBackend {
     this.recommendationPolicies = parseRecommendationPolicies(value);
   }
 
+  /**
+   * Mirrors a record the caller has already parsed for this hash. A plan is thousands of entries,
+   * so it is validated once per read or write rather than again here.
+   */
   synchronizeRecommendationCache(inputHash: string, value: RecommendationCacheRecord | null): void {
     const validatedHash = parseRecommendationInputHash(inputHash);
     if (value === null) {
       this.recommendationCache.delete(validatedHash);
       return;
     }
-    this.recommendationCache.set(
-      validatedHash,
-      parseRecommendationCacheRecord(value, validatedHash),
-    );
+    this.recommendationCache.set(validatedHash, value);
   }
 
   synchronizeProviderCache(isbn: string, value: ProviderCacheRecord | null): void {

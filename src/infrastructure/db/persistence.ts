@@ -815,7 +815,10 @@ export class ResilientPersistence implements Persistence {
 
       try {
         await this.activeBackend.setRecommendationCache(validatedRecord);
-        await this.memoryBackend.setRecommendationCache(validatedRecord);
+        this.memoryBackend.synchronizeRecommendationCache(
+          validatedRecord.inputHash,
+          validatedRecord,
+        );
       } catch {
         await this.degrade("operation-failed");
         await this.memoryBackend.setRecommendationCache(validatedRecord);
