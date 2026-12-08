@@ -232,7 +232,7 @@ E2E 내 기본 조작성 스모크: 시나리오 1을 키보드만으로 완주�
 
 ### S1 `pnpm catalog:shadow` historical cutover gate
 
-- [ ] Node 24 LTS에서 실행하고 다른 major는 source mutation 전에 실패한다. 실제 Node/SQLite/OS/architecture는 audit metadata에만 있으며 semantic digest에는 없다.
+- [ ] Node 26 LTS에서 실행하고 다른 major는 source mutation 전에 실패한다. 실제 Node/SQLite/OS/architecture는 audit metadata에만 있으며 semantic digest에는 없다.
 - [ ] 고정 parent Git snapshot의 `data/source/` regular file을 OS temp에 복원해 정확한 21-path golden을 확인하고 모든 raw SHA-256·length를 기록한다.
 - [ ] 9개 CSV를 fatal UTF-8, first-header-only BOM 제거, strict malformed/header/열 수 검증, `trim=false` lexical cell, 1-based `sourceOrdinal`, audit-only physical `sourceLine`으로 import한다. 12개 opaque file은 raw BLOB으로 import한다.
 - [ ] SQLite `integrity_check`, close, read-only reopen을 통과한다.
@@ -282,7 +282,7 @@ E2E 내 기본 조작성 스모크: 시나리오 1을 키보드만으로 완주�
 - [ ] legitimate write는 candidate DB의 `BEGIN IMMEDIATE` 전체 교체·검증·commit·read-only exact readback 뒤에만 원자적으로 publish한다. 실패 probe는 기존 canonical DB bytes와 opaque files를 보존하고 temp DB·CSV·sidecar를 제거한다.
 - [ ] model-derived public writer는 root I/O 전에 계속 실패하며 candidate provider·model·attempt·순서·수·confidence·citation 변화가 accepted fact, promotion 결과, `judgmentInputDigest`, `decisionDigest`를 바꾸지 않는다.
 - [ ] 제품 runtime bundle과 server route는 SQLite를 import/open하지 않고 생성된 정적 JSON과 순수 TypeScript만 사용한다.
-- [ ] Node 24 LTS에서 typecheck, lint, unit tests, authority verify, Catalog validate/build, product build가 통과하고 generated artifact diff와 LF/whitespace 오류가 없다.
+- [ ] Node 26 LTS에서 typecheck, lint, unit tests, authority verify, Catalog validate/build, product build가 통과하고 generated artifact diff와 LF/whitespace 오류가 없다.
 
 ## 9. 2026-09-29 개선 계획 — 계약 테스트와 효과 관찰 시트
 

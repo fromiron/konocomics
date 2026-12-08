@@ -45,7 +45,7 @@ Stage E  시그니처 폴리시                  (슬라이스 11 완료, 12 폐
 | 단계 | 최소 범위 | Gate |
 |---|---|---|
 | **S0** | 권한·legacy·digest·rollback 문서 정렬 | 계약 모순 없음 |
-| **S1** | Node 24 임시 SQLite import/export shadow | source/generated/promotion exact parity |
+| **S1** | Node 26 임시 SQLite import/export shadow | source/generated/promotion exact parity |
 | **S2** | 기존 판정 분기를 하나의 순수 커널로 이동 | 같은 입력의 byte-identical decision |
 | **S3** | 모델 candidate quarantine | candidate 변형·삭제에도 decision 불변 |
 | **S4** | cutoff-bound `legacySnapshot` resolution bootstrap | 기존 값·`authorizedModelPanel` provenance·human-not-run 무변경 |

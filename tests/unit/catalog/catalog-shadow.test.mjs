@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  assertNode24,
+  assertNode26,
   canonicalTextBytes,
   lexicalTupleDigest,
   parseLexicalCsv,
@@ -41,9 +41,9 @@ const schemaSql = `${readFileSync(authoritySchemaPath, "utf8")}\n${readFileSync(
 
 describe("catalog SQLite shadow adapter", () => {
   it("rejects non-24 runtimes without using runtime metadata in semantic digests", () => {
-    expect(() => assertNode24("v24.19.0")).not.toThrow();
-    expect(() => assertNode24("v23.11.0")).toThrow("requires Node 24 LTS");
-    expect(() => assertNode24("v25.0.0")).toThrow("requires Node 24 LTS");
+    expect(() => assertNode26("v26.14.0")).not.toThrow();
+    expect(() => assertNode26("v24.19.0")).toThrow("requires Node 26 LTS");
+    expect(() => assertNode26("v27.0.0")).toThrow("requires Node 26 LTS");
 
     const parsed = parseLexicalCsv("fixture.csv", Buffer.from("a\n1\n"), ["a"]);
     const opaque = [{ path: "note.md", rawSha256: sha256(Buffer.from("x")), byteLength: 1 }];

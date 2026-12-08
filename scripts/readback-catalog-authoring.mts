@@ -40,7 +40,7 @@ const [publication, resultRoot, output, ...additionalResults] = z
   .map((p) => resolve(p));
 assert(publication && resultRoot && output);
 const resultRoots = [...additionalResults, resultRoot];
-assert.equal(process.versions.node.split(".")[0], "24", "Catalog readback requires Node 24");
+assert.equal(process.versions.node.split(".")[0], "26", "Catalog readback requires Node 26");
 const repo = process.cwd();
 const executionIdentity = () => {
   const result = spawnSync(

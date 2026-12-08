@@ -16,7 +16,7 @@
 | Validation | Zod v4 | Catalog·API 응답·Import 전 경계 검증 |
 | Local DB | Dexie + dexie-react-hooks | IndexedDB + `useLiveQuery` 반응성 |
 | Local Search | Fuse.js | Catalog 검색(온보딩·Library) |
-| Catalog Build | Node 24 `node:sqlite` + tsx + Zod | tracked SQLite→zod→정적 JSON 파이프라인 |
+| Catalog Build | Node 26 `node:sqlite` + tsx + Zod | tracked SQLite→zod→정적 JSON 파이프라인 |
 | Catalog Cutover Proof | `node:sqlite` + csv-parse | OS 임시 CSV projection/shadow의 일회성 이관 parity gate. `09` 참조 |
 | Test | Vitest / Testing Library / Playwright | `07` 참조 |
 | Hosting | Vercel Git Integration + TanStack Start Nitro output | `main` Production + 브랜치·PR별 Preview 배포 |

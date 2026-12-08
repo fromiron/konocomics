@@ -52,7 +52,7 @@ S4는 cutoff manifest의 exact path·hash·row tuple과 일치하는 기존 값�
 | 단계 | 범위 | 완료 조건 |
 |---|---|---|
 | **S0** | 이 권한·digest·rollback 계약 확정 | 문서 간 모순 없음, legacy snapshot 확인 |
-| **S1** | Node 24 SQLite shadow import/export | source·생성 artifact·promotion 결과 무변경 |
+| **S1** | Node 26 SQLite shadow import/export | source·생성 artifact·promotion 결과 무변경 |
 | **S2** | 판정 로직을 순수 결정 커널로 일원화 | 같은 judgment input에 byte-identical decision |
 | **S3** | 모델 candidate 저장·실행 격리 | candidate 변화가 resolution·decision에 영향 없음 |
 | **S4** | legacy resolution bootstrap | cutoff-bound `legacySnapshot`; 기존 값·라벨·human-not-run 불변 |
@@ -131,7 +131,7 @@ S3 candidate ingest는 `work:<workId>:factor:<axisId>`, `work:<workId>:theme:<th
 ## 8. S0~S5 one-time cutover proof
 
 - `pnpm catalog:shadow`는 고정 parent Git snapshot을 OS temp에 복원해 S0~S5 cutoff를 증명하는 one-time/manual gate다. 일반 authoring을 동결하므로 S6 이후 ongoing CI에는 넣지 않는다.
-- 명령은 Node 24 LTS에서만 성공해야 한다. 다른 major는 source mutation 전에 실패한다.
+- 명령은 Node 26 LTS에서만 성공해야 한다(2026-12-08 사용자 결정으로 24에서 상향). 다른 major는 source mutation 전에 실패한다.
 - SQLite는 OS 임시 디렉터리에 만들고 한 writer·한 transaction·`journal_mode=DELETE`로 import한 뒤 `integrity_check`, close, read-only reopen을 통과한다.
 - 성공·실패 모두 DB와 `-wal`·`-shm` 및 export temp를 정리한다. tracked tree와 `data/source/`는 byte-identical해야 한다.
 - source file raw snapshot, lexical tuple digest, 현재 CSV byte golden, opaque bytes, 기존 generated artifact, serialized promotion registry를 각각 비교한다.

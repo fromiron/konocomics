@@ -223,9 +223,9 @@ function jsonDigest(value: unknown) {
   return sha256(Buffer.from(JSON.stringify(value), "utf8"));
 }
 
-export function assertNode24(version = process.version) {
+export function assertNode26(version = process.version) {
   const major = Number.parseInt(version.replace(/^v/u, "").split(".", 1)[0] ?? "", 10);
-  if (major !== 24) throw new Error(`Catalog authority requires Node 24 LTS; received ${version}`);
+  if (major !== 26) throw new Error(`Catalog authority requires Node 26 LTS; received ${version}`);
 }
 
 function normalizeCell(value: string) {
@@ -667,7 +667,7 @@ function insertTables(db: DatabaseSync, tables: readonly LexicalTable[]) {
 }
 
 export function bootstrapCatalogAuthority(repoRoot: string, fromGit: string, outputPath: string) {
-  assertNode24();
+  assertNode26();
   const canonicalRoot = resolve(repoRoot);
   const output = resolve(canonicalRoot, outputPath);
   if (existsSync(output))
@@ -722,7 +722,7 @@ export function verifyCatalogAuthority(
   repoRoot = process.cwd(),
   options: { includeSourceData?: boolean } = {},
 ) {
-  assertNode24();
+  assertNode26();
   const canonicalRoot = resolve(repoRoot);
   const sourceDirectory = join(canonicalRoot, "data/source");
   const databasePath = join(sourceDirectory, CATALOG_DATABASE_FILE);
@@ -744,7 +744,7 @@ export function verifyCatalogCutover(
   repoRoot = process.cwd(),
   againstGit = CATALOG_CUTOVER_SOURCE_COMMIT,
 ) {
-  assertNode24();
+  assertNode26();
   const canonicalRoot = resolve(repoRoot);
   const sourceDirectory = join(canonicalRoot, "data/source");
   assertCatalogCutoverLayout(sourceDirectory);
@@ -787,7 +787,7 @@ export function finalizeCatalogAuthorityProjection(
   currentSourceDirectory: string,
   projectedSourceDirectory: string,
 ) {
-  assertNode24();
+  assertNode26();
   const currentDatabase = join(currentSourceDirectory, CATALOG_DATABASE_FILE);
   const currentTables = readCatalogAuthority(currentSourceDirectory, false);
   assertCatalogAuthorityLayout(currentSourceDirectory, currentTables);
