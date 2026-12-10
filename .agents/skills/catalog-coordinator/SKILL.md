@@ -30,7 +30,7 @@ description: konocomics의 작품 묶음을 배정하고 배치 완료·예외 �
 - 배치 ID·실제 담당·기준 pair/계약 SHA·허용된 단계 범위와 각 작품의 brief·prior/HOLD·원문/receipt·리드·출력 경로를 결속한다. 승격까지 허용된 작업과 수집 전용 요청을 구분한다. 스킬·목록 경로와 공통 권한·기준 정보를 전달하고, 작업자는 자기 Work 행·brief를 조회하도록 한다. 배치 전체 dispatch를 반복 출력하거나 전체 raw를 프롬프트에 넣지 않는다. 각 작품은 배정된 담당자가 해당 동결 입력으로 판정하며 독립 작품은 담당 범위와 출력 경로가 겹치지 않게 나눠 진행한다.
 - registry의 작품별 `supportEvidenceUrls`는 `registry_source_rows.canonicalWorkId`로 조회한다. `existingCatalogWorkId`는 이 배정의 lookup 키가 아니다. collection context를 만들면 dispatch/registry SHA와 Work 전건의 URL 목록을 대조한 뒤 저장한다. 잘못 만든 context는 덮어쓰지 않고 새 revision으로 정정해 작업자에게 철회를 명시한다.
 - prior-recovery도 dispatch에 `collectionOutput`을 포함하고 배치 전체 수집·summary 검증을 거친다. prior recovery map은 판정 시 accepted claim을 보존하는 manifest 결속이며 수집 단계 생략이나 가짜 collection 결과의 근거가 아니다.
-- 독립적인 작품·출처 수집·작품별 동결 판정·읽기 전용 검증을 서브에이전트에 나눠 배정한다. 작품·출처·출력 경로·반환 근거를 분리하고 각 작품 담당자가 근거 결속·최종 판정을 책임진다. 공유 DB·registry·STATE·발행 변경은 서브에이전트에 병렬 위임하지 않는다.
+- 작품별 원문 독해가 조정자의 문맥을 크게 채우거나 서로 독립인 작품이 많으면 작품·출처 수집과 작품별 동결 판정을 서브에이전트에 나눠 배정할 수 있다. 몇 작품만 남았거나 몇 번의 도구 호출로 끝나는 일은 직접 처리한다. 맡길 때는 작품·출처·출력 경로·반환 근거를 처음부터 분리해 지정하고, 각 작품 담당자가 근거 결속·최종 판정을 책임진다. 완료 확인은 summary·receipt로 직접 하며 같은 결과를 재확인하려고 서브에이전트를 따로 띄우지 않는다. 공유 DB·registry·STATE·발행 변경은 서브에이전트에 병렬 위임하지 않는다.
 - 저장된 유효 원문을 최우선 사용한다. 추가 검색 횟수 상한은 두지 않는다. [수집 지침](../../../docs/catalog-expansion/factor-collector-instructions.md)의 gap 해결·새 정보·출처 소진 종료 기준을 적용한다.
 - 배정에는 해당 Work의 정확한 리드 파일·source/receipt 범위를 전달한다. 큰 `.workspace/user-sources/` 또는 여러 작품의 원본 디렉터리 전체를 매 작품 frozen으로 복사하도록 지시하지 않는다. 비정형 원본은 기존 collector의 명시적 파일 입력으로 Work collection에 결속하고 기존 사용자 자료·과거 frozen SHA를 보존한다.
 
