@@ -66,7 +66,7 @@
 - Catalog 배정·보고·발행은 [배치 계약](docs/catalog-expansion/01c-catalog-batch-promotion-plan.md)과 [운영 예외 처리](docs/catalog-expansion/01a-promotion-method-operational-amendment.md)를 따른다. 기존 배정의 소유권·중복 방지·checkpoint·중단 상태는 유지한다. 신규 배정 50작품은 목록·확인 단위이며 기존 100작품 배정은 완료 또는 부분 checkpoint까지 보존한다. 작품별 입력·기계 검사·checkpoint·백업을 유지한다. 한 배치가 끝나면 다른 배치를 기다리지 않고 확인·발행한다. `run --decisions`는 발행 경로이므로 작업자의 검사 전용 명령으로 쓰지 않는다. 제공되거나 저장된 판정을 재사용하며 누락을 추가 모델 호출로 자동 보충하지 않는다. 공유 DB·registry·STATE·발행은 기존 잠금 아래 직렬 처리하고, 완료 판정 재사용·최신 서지 보존·제품 readback을 지킨다. 예약 automation은 만들지 않는다.
 - `06-implementation-plan.md`의 단계별 완료 기준과 `08`의 **`M0~M10` 순서**를 보존한다. 완료된 단계는 일반 유지보수에서 처음부터 재실행하지 않고 변경이 영향을 주는 계약을 검증한다. framework migration과 7화면 redesign을 하나의 대형 PR로 합치지 않는다.
 - **게이트 G1(50작품 sanity)·G2(GO/NO-GO)**의 미충족 조건에 도달하면 의존 작업을 멈추고 보고한다. 기존 G2 제품 방향·Slice 5 승인은 §5의 model-panel artifact 범위에서 적용하며 재승인을 요구하지 않는다. 이를 사람 블라인드 검증 완료나 다른 범위의 승인으로 확대하지 않는다.
-- Model-panel evidence 검토에서 Local/Gemini/Grok CLI에는 ZIP이 아니라 canonical uncompressed directory와 exact request·complete payload ledger·root identity를 제공한다. ChatGPT.com Oracle에만 같은 payload의 deterministic ZIP을 제공한다. 이후 모든 Oracle 검토 모델은 사용자 2026-09-09 지시에 따라 ChatGPT UI의 6 Pro를 사용한다.
+- Model-panel evidence 검토에서 Local/Gemini/Grok CLI에는 ZIP이 아니라 canonical uncompressed directory와 exact request·complete payload ledger·root identity를 제공한다. ChatGPT.com Oracle에만 같은 payload의 deterministic ZIP을 제공한다. 검토 모델과 추론 강도는 지정하지 않는다.
 - Oracle에 코드만 첨부할 때는 전역 `repomix`로 단일 context 파일을 만들고, 이미지도 필요하면 그 context와 대상 이미지를 ZIP으로 묶거나 각각 파일로 첨부한다.
 - 화면 구현 시 `03-ux-screen-contracts.md`의 해당 섹션 **수용 기준 체크리스트를 그대로 검증**하고, 완료 보고에 항목별 충족 여부를 남긴다.
 - 산식 수치(감점값·cap·임계 등)를 조정해야 할 근거가 생기면: 코드만 바꾸지 말고 `02-product-spec.md` §6의 표를 함께 갱신하고 골든 스냅샷을 재생성한다.

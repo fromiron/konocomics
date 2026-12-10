@@ -65,7 +65,7 @@ Pilot 001과 Batch 002의 내구적 입력에는 URL·게시일·독립성·진�
 
 Cursor Grok 4.6 High non-fast는 현재 candidate SHA에 대해 5개 chunk의 비작화 Factor·Theme·identity·safety를 검수했고 Art는 기권했다. Gemini Art authorizing run은 정확한 `gemini-3.7-flash-high`, effort `high`, 정상 종료, 전체 입력·픽셀 접근, 완결 응답을 확인한 것만 사용했다. 실패·timeout·connection-reset 응답은 원장에 남기되 판정에서 제외했다. Muse는 사용하지 않았으며 다른 모델로 대체했다고 기록하지 않았다.
 
-후속 batch Art 수집은 `art-source-route-registry.csv`의 출판사별 공식 상품·미리보기 경로를 먼저 재사용한다. Luna xhigh는 공식 경로 확인과 임시 캡처·SHA-256 수집만 수행하고 값을 정하지 않으며, Primary Local Codex가 판본과 원본 픽셀을 재확인한다. Daybreak Blue는 이 수집물과 Local 제안을 독립 검증하는 보조 판정원이다. Local Codex와 정상 종료한 exact Gemini의 최소 Art 정족수는 그대로 유지한다.
+위 Art 판정원과 정족수는 이 배치의 기록이다. 2026-09-21 수집 범위부터 Art 4축은 수집·판정·정족수 검사에서 제외한다(AGENTS.md §2). Art 수집을 다시 열면 `art-source-route-registry.csv`의 출판사별 공식 상품·미리보기 경로를 먼저 재사용하며, 수집·판정 담당의 모델과 추론 강도는 지정하지 않는다.
 
 ## Promotion gate 결과
 
