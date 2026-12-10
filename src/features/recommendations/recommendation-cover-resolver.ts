@@ -9,6 +9,11 @@ export {
   createRecommendationCoverTargets,
   type RecommendationCoverTarget,
 } from "./recommendation-cover-targets";
+import {
+  COVER_LOOKUP_FAILED,
+  COVER_LOOKUP_PENDING,
+  type CoverSource,
+} from "@/components/cover/cover-source";
 import type { ProviderCacheRecord } from "@/infrastructure/db";
 import {
   createProviderCacheRecord,
@@ -22,7 +27,8 @@ type RecommendationCoverResolution = Readonly<{
   coverUrl: string | null;
   itemCaption?: string;
   links?: RecommendationProviderLinks;
-  source: "fresh-cache" | "refreshed" | "unavailable";
+  /** `failed` is a lookup that did not answer; `unavailable` answered without a usable cover. */
+  source: "fresh-cache" | "refreshed" | "unavailable" | "failed";
 }>;
 
 /** The provider's own product links for a resolved cover, when it returned any. */
@@ -92,7 +98,12 @@ export async function resolveRecommendationCover(
       }
     }
 
-    const item = await requestBook(target.isbn);
+    let item: RakutenBookItem;
+    try {
+      item = await requestBook(target.isbn);
+    } catch {
+      return { target, coverUrl: null, source: "failed" };
+    }
     if (normalizeIsbn(item.isbn) !== target.isbn) {
       return { target, coverUrl: null, source: "unavailable" };
     }
@@ -130,7 +141,8 @@ type UseRecommendationCoversInput = Readonly<{
 }>;
 
 type RecommendationCoverState = Readonly<{
-  coverUrls: ReadonlyMap<string, string | null>;
+  /** Every target's cover: pending until its lookup settles, failed when the lookup did. */
+  coverUrls: ReadonlyMap<string, CoverSource>;
   itemCaptions: ReadonlyMap<string, string>;
   providerLinks: ReadonlyMap<string, RecommendationProviderLinks>;
   requestCover(workId: string): void;
@@ -190,7 +202,8 @@ export function useRecommendationCovers({
     const commit = (resolution: RecommendationCoverResolution, flushBeforeContinuing = false) => {
       if (generationRef.current !== generation) return false;
       const key = targetKey(resolution.target);
-      completedRef.current.set(key, resolution.coverUrl);
+      // A failed lookup stays retryable: the next demand for the cover asks the provider again.
+      if (resolution.source !== "failed") completedRef.current.set(key, resolution.coverUrl);
       const update = () => {
         setResolvedByTarget((current) => {
           const next = new Map(current);
@@ -248,13 +261,19 @@ export function useRecommendationCovers({
   }, [getProviderCache, saveProviderCache, targets]);
 
   const metadata = useMemo(() => {
-    const coverUrls = new Map<string, string | null>();
+    const coverUrls = new Map<string, CoverSource>();
     const itemCaptions = new Map<string, string>();
     const links = new Map<string, RecommendationProviderLinks>();
     targets.forEach((target) => {
       const resolution = resolvedByTarget.get(targetKey(target));
-      if (resolution === undefined) return;
-      coverUrls.set(target.workId, resolution.coverUrl);
+      if (resolution === undefined) {
+        coverUrls.set(target.workId, COVER_LOOKUP_PENDING);
+        return;
+      }
+      coverUrls.set(
+        target.workId,
+        resolution.source === "failed" ? COVER_LOOKUP_FAILED : resolution.coverUrl,
+      );
       if (resolution.itemCaption) itemCaptions.set(target.workId, resolution.itemCaption);
       if (resolution.links !== undefined) links.set(target.workId, resolution.links);
     });

@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -17,7 +18,7 @@ export type DiscoveryCardProps = Readonly<{
   workId: string;
   title: string;
   creators: readonly string[];
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   /** Always visible. Omit it when the caller has no evidence: the card never makes one up. */
   reason?: string;
   /** One muted line under the title, such as the creators. */
@@ -62,7 +63,7 @@ export function DiscoveryCard({
   title,
   workId,
 }: DiscoveryCardProps) {
-  const morphCover = Boolean(coverUrl?.trim());
+  const morphCover = typeof coverUrl === "string" && coverUrl.trim() !== "";
 
   return (
     <article
@@ -74,6 +75,9 @@ export function DiscoveryCard({
       {/* From `md` the cover has a fixed width, so the row grows with the text beside it and the
           text's action is never cut off; a width taken from the row height would feed back into
           the text's line breaks (03 §5). */}
+      {/* The cover opens the same page as the title: it stays a named link for pointer and
+          screen-reader browsing, but leaves the Tab order so the card is one stop, the title
+          (2026-12-10 audit [44]). */}
       <Link
         aria-label={mediaStrings.openDetails(title)}
         className={cn(
@@ -82,6 +86,7 @@ export function DiscoveryCard({
         )}
         params={{ workId }}
         preload={false}
+        tabIndex={-1}
         to="/works/$workId"
       >
         <CoverImage
@@ -107,7 +112,7 @@ export function DiscoveryCard({
           preload={false}
           to="/works/$workId"
         >
-          <h3 className="line-clamp-2 text-[length:var(--font-size-14)] leading-tight font-bold text-text-strong">
+          <h3 className="line-clamp-2 text-[length:var(--font-size-14)] leading-tight font-bold [overflow-wrap:anywhere] text-text-strong">
             {title}
           </h3>
         </Link>

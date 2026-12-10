@@ -35,13 +35,13 @@ describe("LibraryRecordEditor", () => {
     const save = screen.getByRole<HTMLButtonElement>("button", {
       name: libraryStrings.editor.save,
     });
-    expect(save.disabled).toBe(true);
+    expect(save.getAttribute("aria-disabled")).toBe("true");
     fireEvent.submit(save.closest("form")!);
     expect(onSave).not.toHaveBeenCalled();
     choose(libraryStrings.editor.readingState, libraryStrings.tabs.dropped);
-    expect(save.disabled).toBe(false);
+    expect(save.getAttribute("aria-disabled")).not.toBe("true");
     choose(libraryStrings.editor.readingState, libraryStrings.tabs.completed);
-    expect(save.disabled).toBe(true);
+    expect(save.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(screen.getByText(libraryStrings.editor.progressOptional));
     choose(libraryStrings.editor.reaction, libraryStrings.reactions.favorite);
     fireEvent.click(save);

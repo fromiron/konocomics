@@ -25,10 +25,9 @@ export class RakutenClientError extends Error {
 const providerRequests = new Map<string, Promise<RakutenBookItem>>();
 let popularBooksRequest: Promise<RakutenBookItem[]> | undefined;
 let popularBooksExpiresAt = 0;
-const RAKUTEN_REQUEST_INTERVAL_MS = import.meta.env.MODE === "development" ? 1_000 : 0;
+// The server route paces the provider; the browser only caps its own cover lookups so a user's
+// search never waits behind them.
 const MAX_CONCURRENT_PROVIDER_REQUESTS = 4;
-let providerRequestQueue: Promise<void> = Promise.resolve();
-let nextProviderRequestAt = 0;
 let activeProviderRequests = 0;
 const pendingProviderRequests: Array<() => void> = [];
 
@@ -53,24 +52,6 @@ function runWithProviderSlot<T>(request: () => Promise<T>): Promise<T> {
   });
 }
 
-function scheduleProviderRequest<T>(request: () => Promise<T>): Promise<T> {
-  if (RAKUTEN_REQUEST_INTERVAL_MS === 0) return runWithProviderSlot(request);
-
-  const scheduled = providerRequestQueue.then(async () => {
-    const delay = nextProviderRequestAt - Date.now();
-    if (delay > 0) {
-      await new Promise((resolve) => setTimeout(resolve, delay));
-    }
-    nextProviderRequestAt = Date.now() + RAKUTEN_REQUEST_INTERVAL_MS;
-    return request();
-  });
-  providerRequestQueue = scheduled.then(
-    () => undefined,
-    () => undefined,
-  );
-  return scheduled;
-}
-
 export function buildRakutenBooksSearchUrl(title: string): string {
   const parsedTitle = rakutenTitleQuerySchema.safeParse(title);
   if (!parsedTitle.success) {
@@ -82,22 +63,26 @@ export function buildRakutenBooksSearchUrl(title: string): string {
   return url.toString();
 }
 
-async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
+async function fetchJson(
+  url: string,
+  signal?: AbortSignal,
+  slot: "cover" | "direct" = "direct",
+): Promise<unknown> {
   let response: Response;
   try {
-    const request = scheduleProviderRequest(() => {
+    const send = () => {
       signal?.throwIfAborted();
       return fetch(url, {
         headers: { Accept: "application/json" },
         ...(signal === undefined ? {} : { signal }),
       });
-    });
+    };
+    const request = slot === "cover" ? runWithProviderSlot(send) : send();
     response =
       signal === undefined
         ? await request
         : await new Promise<Response>((resolve, reject) => {
             const abort = () => reject(signal.reason);
-            // A search can expire while waiting behind cover requests, before fetch starts.
             if (signal.aborted) abort();
             else signal.addEventListener("abort", abort, { once: true });
             void request
@@ -171,6 +156,8 @@ export async function fetchRakutenBook(isbn: string): Promise<RakutenBookItem> {
   }
   const payload = await fetchJson(
     `/api/rakuten/item?${new URLSearchParams({ isbn: parsedIsbn.data }).toString()}`,
+    undefined,
+    "cover",
   );
   const response = rakutenItemResponseSchema.safeParse(payload);
   if (!response.success) {

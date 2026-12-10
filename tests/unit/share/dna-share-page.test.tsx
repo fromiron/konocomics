@@ -177,12 +177,12 @@ describe("DnaSharePage", () => {
     );
     expect(
       within(items[0]!)
-        .getByRole("link", { name: /楽天ブックスを開く/u })
+        .getByRole("link", { name: /楽天ブックスで見る/u })
         .getAttribute("href"),
     ).toMatch(/^https:\/\/hb\.afl\.rakuten\.co\.jp\//u);
     expect(
       within(items[1]!)
-        .getByRole("link", { name: /楽天ブックスで検索する/u })
+        .getByRole("link", { name: /楽天ブックスで検索/u })
         .getAttribute("href"),
     ).toMatch(/^https:\/\/books\.rakuten\.co\.jp\//u);
     expect(within(items[1]!).queryByText(workDetailStrings.provider.affiliate)).toBeNull();

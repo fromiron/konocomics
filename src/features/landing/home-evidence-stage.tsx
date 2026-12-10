@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 
@@ -17,7 +18,7 @@ import type { SampleReason } from "./sample-reason";
 type HomeEvidenceStageProps = Readonly<{
   sample: LandingSample;
   reasons: ReadonlyMap<string, SampleReason>;
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible(workId: string): void;
   className?: string;
 }>;
@@ -172,6 +173,8 @@ export function HomeEvidenceStage({
                 key={work.id}
                 value={work.id}
               >
+                {/* The label the radio points at must carry the name itself (audit [41]). */}
+                <span className="sr-only">{work.title}</span>
                 <CoverImage
                   className="w-[var(--hero-stage-pick-width)]"
                   coverUrl={coverUrls.get(work.id)}

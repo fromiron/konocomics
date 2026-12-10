@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { Snackbar, type SnackbarNotice } from "@/components/layout/snackbar";
 import { AXIS_IDS, ART_AXIS_IDS } from "@/domain/catalog/constants";
 import type { AxisId } from "@/domain/catalog/types";
 import type { MangaDnaSummary } from "@/domain/profile/dna-summary";
@@ -152,12 +154,23 @@ describe("WorkTraits", () => {
   });
 });
 
+/** The detail page's single snackbar, fed by the share button as the page feeds it. */
+function SharedSnackbarHarness({ title }: Readonly<{ title: string }>) {
+  const [notice, setNotice] = useState<SnackbarNotice>();
+  return (
+    <>
+      <ShareButton onNotice={(next) => setNotice({ ...next, id: Date.now() })} title={title} />
+      <Snackbar notice={notice} onDismiss={() => setNotice(undefined)} />
+    </>
+  );
+}
+
 describe("ShareButton", () => {
   it("opens the OS share sheet with the page title and URL", async () => {
     const share = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, share });
 
-    render(<ShareButton title="七つの大罪" />);
+    render(<SharedSnackbarHarness title="七つの大罪" />);
     const button = await screen.findByRole("button", { name: workDetailStrings.share.action });
     await act(async () => fireEvent.click(button));
 
@@ -174,7 +187,7 @@ describe("ShareButton", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { ...navigator, share: undefined, clipboard: { writeText } });
 
-    render(<ShareButton title="七つの大罪" />);
+    render(<SharedSnackbarHarness title="七つの大罪" />);
     const shareButton = await screen.findByRole("button", {
       name: workDetailStrings.share.copyAction,
     });
@@ -189,7 +202,7 @@ describe("ShareButton", () => {
       ...navigator,
       share: vi.fn().mockRejectedValue(new DOMException("dismissed", "AbortError")),
     });
-    render(<ShareButton title="七つの大罪" />);
+    render(<SharedSnackbarHarness title="七つの大罪" />);
     const dismissButton = await screen.findByRole("button", {
       name: workDetailStrings.share.action,
     });
@@ -200,7 +213,7 @@ describe("ShareButton", () => {
   it("renders nothing when neither sharing nor copying is available", async () => {
     vi.stubGlobal("navigator", { ...navigator, share: undefined, clipboard: undefined });
 
-    render(<ShareButton title="七つの大罪" />);
+    render(<SharedSnackbarHarness title="七つの大罪" />);
     await act(async () => Promise.resolve());
 
     expect(screen.queryByRole("button", { name: workDetailStrings.share.action })).toBeNull();

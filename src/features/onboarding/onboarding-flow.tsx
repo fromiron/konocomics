@@ -6,6 +6,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -49,11 +50,14 @@ import {
   OnboardingAlreadyCompletedError,
   OnboardingWorkConflictError,
 } from "@/infrastructure/db/backend";
+import { refocusIfLost } from "@/lib/focus";
 import { onboardingStrings } from "@/lib/strings";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { cn } from "@/lib/utils";
 
 import { AnchorCoverCard } from "./anchor-cover-card";
 import {
+  COLLECTION_DESKTOP_QUERY,
   COLLECTION_EXPANDED_LIMIT,
   COLLECTION_TRIGGER_COVER_COUNT,
   exclusiveOnboardingSearch,
@@ -75,8 +79,8 @@ import {
   NegativeWorkCard,
 } from "./negative-work-card";
 import { ExcludedMatchNotice } from "./excluded-match-notice";
-import { NegativeSummaryPanel } from "./negative-summary-panel";
-import { createWorkSearch, findExcludedSearchMatches } from "./search";
+import { NegativeSkipButton, NegativeSummaryPanel } from "./negative-summary-panel";
+import { WORK_SEARCH_RESULT_LIMIT, createWorkSearch, findExcludedSearchMatches } from "./search";
 import { CLARITY_STAGE_MAX, SelectedTray } from "./selected-tray";
 import { WorkSearchInput, type WorkSearchState } from "./work-search-input";
 import { WorkShelf } from "./work-shelf";
@@ -182,15 +186,27 @@ export function OnboardingFlow({
   onGenreChange,
   onQueryChange,
   onShelfChange,
+  onStepTwoEntered,
+  onStepTwoLeft,
+  profileRequired = false,
   query,
   shelf,
+  stepTwoInHistory = false,
 }: Readonly<{
   genre?: GenreTag;
   onGenreChange?: (genre: GenreTag | undefined) => void;
   onQueryChange?: (query: string) => void;
   onShelfChange?: (shelf: string | undefined) => void;
+  /** STEP 2 opened: the route records it as a history entry. */
+  onStepTwoEntered?: () => void;
+  /** The in-page way back while STEP 2 is a history entry: the route goes back in history. */
+  onStepTwoLeft?: () => void;
+  /** A page that needs a profile sent the visitor here. */
+  profileRequired?: boolean;
   query?: string;
   shelf?: string;
+  /** The current history entry is the STEP 2 one this flow pushed. */
+  stepTwoInHistory?: boolean;
 }> = {}) {
   const navigate = useNavigate();
   const catalog = useCatalog();
@@ -209,6 +225,8 @@ export function OnboardingFlow({
   const [localDraft, setLocalDraft] = useState<OnboardingDraft | null>(null);
   const [stepOneSearch, setStepOneSearch] = useState<WorkSearchState>(STEP_ONE_SEARCH_EMPTY);
   const [stepTwoSearch, setStepTwoSearch] = useState<WorkSearchState>(STEP_TWO_SEARCH_EMPTY);
+  // STEP 2 puts the skip action and the effects line in the panel from `md`, in the body below it.
+  const stepTwoDesktop = useMediaQuery(COLLECTION_DESKTOP_QUERY);
   const [negativeFocus, setNegativeFocus] = useState<Readonly<{
     workId: string;
     disposition: NegativeDisposition;
@@ -469,6 +487,31 @@ export function OnboardingFlow({
     }, 2400);
   }, []);
 
+  // Leaving the STEP 2 history entry (Back, the back gesture, or the in-page way back that goes
+  // through history) returns to STEP 1 with the same resets as the in-page button
+  // (2026-12-10 audit [51]).
+  const returnToStepOneFromHistory = useEffectEvent(() => {
+    if (draft === null || draft.step !== 2 || draft.mode !== "firstRun" || submittingRef.current) {
+      return;
+    }
+    if (limitTimerRef.current !== null) {
+      window.clearTimeout(limitTimerRef.current);
+      limitTimerRef.current = null;
+    }
+    setLimitMessage("");
+    setSelectionMessage("");
+    setStepOneSearch(STEP_ONE_SEARCH_EMPTY);
+    setStepTwoSearch(STEP_TWO_SEARCH_EMPTY);
+    setCandidatesExpanded(false);
+    persist(withUpdatedAt({ ...draft, step: 1 }));
+  });
+  const stepTwoInHistoryRef = useRef(stepTwoInHistory);
+  useEffect(() => {
+    const wasStepTwo = stepTwoInHistoryRef.current;
+    stepTwoInHistoryRef.current = stepTwoInHistory;
+    if (wasStepTwo && !stepTwoInHistory) returnToStepOneFromHistory();
+  }, [stepTwoInHistory]);
+
   if (draft === null || status.state === "initializing" || userWorks === undefined) {
     return (
       <main className="onboarding-page mx-auto grid min-h-dvh w-[min(100%,var(--layout-width-onboarding))] place-items-center px-[var(--layout-page-padding)] py-[var(--layout-page-block-start)] text-text-muted">
@@ -559,6 +602,9 @@ export function OnboardingFlow({
       limitTimerRef.current = null;
     }
     setLimitMessage("");
+    // A step change starts with an empty live region, so the last step's 「…は選択済みです。」
+    // is not read again on the new step (2026-12-10 audit [50]).
+    setSelectionMessage("");
   };
 
   const addNegative = (workId: string, disposition: NegativeDisposition) => {
@@ -625,6 +671,22 @@ export function OnboardingFlow({
   const removeNegative = (workId: string) => {
     if (draft.mode === "add") {
       return;
+    }
+    const index = draft.negativeEntries.findIndex((entry) => entry.workId === workId);
+    const neighbour =
+      draft.negativeEntries[index + 1]?.workId ?? draft.negativeEntries[index - 1]?.workId;
+    // The removed card takes its button with it: land on a neighbour's remove button, else search.
+    refocusIfLost(
+      () =>
+        (neighbour === undefined
+          ? null
+          : document.querySelector<HTMLElement>(
+              `[data-negative-entry="${CSS.escape(neighbour)}"] .negative-entry__remove`,
+            )) ?? document.querySelector<HTMLElement>(".onboarding-discovery input"),
+    );
+    const removedTitle = worksById.get(workId)?.title;
+    if (removedTitle !== undefined) {
+      setSelectionMessage(onboardingStrings.step2.removedAnnouncement(removedTitle));
     }
     updateDraft({
       ...draft,
@@ -702,14 +764,23 @@ export function OnboardingFlow({
       void complete(false);
       return;
     }
-    onQueryChange?.("");
     setStepOneSearch(STEP_ONE_SEARCH_EMPTY);
     setStepTwoSearch(STEP_TWO_SEARCH_EMPTY);
     updateDraft({ ...draft, step: 2 });
+    // The STEP 2 entry carries a clean search, so the STEP 1 entry keeps the genre or query the
+    // reader left and Back restores it. After Back then Forward the current entry already is
+    // STEP 2's; a second one would leave the in-page way back landing on it.
+    if (onStepTwoEntered !== undefined && !stepTwoInHistory) onStepTwoEntered();
+    else onQueryChange?.("");
   };
 
   const returnToStepOne = () => {
     if (submittingRef.current || draft.mode !== "firstRun") return;
+    if (stepTwoInHistory && onStepTwoLeft !== undefined) {
+      // Back through history, so the STEP 2 entry does not stay ahead of STEP 1.
+      onStepTwoLeft();
+      return;
+    }
     prepareToContinue();
     onQueryChange?.("");
     setStepOneSearch(STEP_ONE_SEARCH_EMPTY);
@@ -813,7 +884,9 @@ export function OnboardingFlow({
 
       {draft.step === 1 ? (
         <div className="onboarding-step-one min-w-0">
-          {isAddMode ? null : <OnboardingWelcome headingRef={headingRef} />}
+          {isAddMode ? null : (
+            <OnboardingWelcome headingRef={headingRef} profileRequired={profileRequired} />
+          )}
 
           <div className="onboarding-layout grid gap-[var(--space-6)] md:grid-cols-[minmax(0,1fr)_minmax(0,var(--layout-width-onboarding-panel))] md:items-start lg:gap-[var(--space-8)]">
             <div className="onboarding-main min-w-0">
@@ -855,7 +928,7 @@ export function OnboardingFlow({
                   </Link>
                 </section>
               ) : null}
-              <div className="onboarding-discovery grid gap-[var(--space-6)] [&>.work-search]:m-0 [&>.work-search]:max-w-none [&_.work-search__label]:sr-only [&_.work-search__input]:min-h-[var(--control-min-size)] [&_.work-search__input]:bg-surface-1 motion-reduce:[&_.work-search__input]:transition-none">
+              <div className="onboarding-discovery grid gap-[var(--space-6)] [&>.work-search]:m-0 [&>.work-search]:max-w-none [&_.work-search__label]:text-[length:var(--text-caption-size)] [&_.work-search__input]:min-h-[var(--control-min-size)] [&_.work-search__input]:bg-surface-1 motion-reduce:[&_.work-search__input]:transition-none">
                 <WorkSearchInput
                   key="positive-search"
                   label={onboardingStrings.step1.searchLabel}
@@ -870,6 +943,8 @@ export function OnboardingFlow({
                     ? onboardingStrings.searchResults(
                         stepOneSearch.query,
                         stepOneSearch.results.length,
+                        stepOneExcludedMatches.length,
+                        stepOneSearch.results.length >= WORK_SEARCH_RESULT_LIMIT,
                       )
                     : ""}
                 </p>
@@ -896,6 +971,11 @@ export function OnboardingFlow({
                           />
                         ))}
                       </section>
+                      {stepOneSearch.results.length >= WORK_SEARCH_RESULT_LIMIT ? (
+                        <p className="text-[length:var(--text-caption-size)] text-text-muted">
+                          {onboardingStrings.searchLimited(stepOneSearch.results.length)}
+                        </p>
+                      ) : null}
                       <ExcludedMatchNotice matches={stepOneExcludedMatches} />
                     </div>
                   ) : stepOneExcludedMatches.length > 0 ? (
@@ -978,7 +1058,16 @@ export function OnboardingFlow({
                         key={entry.workId}
                         className="flex flex-wrap items-center justify-between gap-[var(--space-2)]"
                       >
-                        <span className="min-w-0">{title}</span>
+                        <span className="min-w-0">
+                          {title}
+                          {/* A legacy draft's row with no state yet says so in words, not only
+                              by an empty control (2026-12-10 audit [51]). */}
+                          {entry.readingState === undefined ? (
+                            <span className="ml-[var(--space-2)] text-[length:var(--text-caption-size)] font-bold text-warn">
+                              {onboardingStrings.readingConfirmation.unconfirmed}
+                            </span>
+                          ) : null}
+                        </span>
                         <SegmentedControl
                           className="w-full sm:w-[var(--control-segment-width)]"
                           label={onboardingStrings.readingConfirmation.workLabel(title)}
@@ -1074,19 +1163,27 @@ export function OnboardingFlow({
                   <ChevronLeftIcon aria-hidden="true" />
                   {onboardingStrings.step2.back}
                 </Button>
+                {/* The 「任意」 badge sits after the heading, not inside its name (audit [50]). */}
+                <span className="inline-block rounded-[var(--radius-pill)] border border-line px-[var(--space-2)] text-[length:var(--text-caption-size)] font-medium text-text-muted">
+                  {onboardingStrings.step2.optional}
+                </span>
                 <h1
                   className="text-[length:var(--font-size-20)] leading-[1.35] tracking-[-0.02em] text-text-strong md:text-[length:var(--text-page-title-size)]"
                   ref={headingRef}
                   tabIndex={-1}
                 >
-                  {onboardingStrings.step2.title}{" "}
-                  <span className="inline-block rounded-[var(--radius-pill)] border border-line px-[var(--space-2)] align-middle text-[length:var(--text-caption-size)] font-medium tracking-normal text-text-muted">
-                    {onboardingStrings.step2.optional}
-                  </span>
+                  {onboardingStrings.step2.title}
                 </h1>
                 <Notice className="onboarding-principle mt-[var(--space-2)] text-text">
                   {onboardingStrings.step2.principle}
                 </Notice>
+                {/* On a phone the bottom panel is one row, so what choosing does is said here
+                    (audit [47]); the desktop panel lists it under 「選ぶとどうなる？」. */}
+                {stepTwoDesktop ? null : (
+                  <p className="text-[length:var(--text-caption-size)] leading-[var(--line-height-body)] text-text-muted">
+                    {onboardingStrings.step2.panel.effectsSummary}
+                  </p>
+                )}
               </header>
 
               {draft.negativeEntries.length > 0 ? (
@@ -1133,10 +1230,17 @@ export function OnboardingFlow({
                       />
                     );
                   })}
+                  {stepTwoDesktop ? null : (
+                    <NegativeSkipButton
+                      className="justify-self-start px-0"
+                      onSkip={() => void complete(false)}
+                      submitting={submitting}
+                    />
+                  )}
                 </section>
               ) : null}
 
-              <div className="onboarding-discovery grid gap-[var(--space-5)] [&>.work-search]:m-0 [&>.work-search]:max-w-none [&_.work-search__label]:sr-only [&_.work-search__input]:min-h-[var(--control-min-size)] [&_.work-search__input]:bg-surface-1 motion-reduce:[&_.work-search__input]:transition-none">
+              <div className="onboarding-discovery grid gap-[var(--space-5)] [&>.work-search]:m-0 [&>.work-search]:max-w-none [&_.work-search__label]:text-[length:var(--text-caption-size)] [&_.work-search__input]:min-h-[var(--control-min-size)] [&_.work-search__input]:bg-surface-1 motion-reduce:[&_.work-search__input]:transition-none">
                 <WorkSearchInput
                   key="negative-search"
                   label={onboardingStrings.step2.searchLabel}
@@ -1151,6 +1255,8 @@ export function OnboardingFlow({
                     ? onboardingStrings.searchResults(
                         stepTwoSearch.query,
                         stepTwoSearch.results.length,
+                        stepTwoExcludedMatches.length,
+                        stepTwoSearch.results.length >= WORK_SEARCH_RESULT_LIMIT,
                       )
                     : ""}
                 </p>
@@ -1186,7 +1292,17 @@ export function OnboardingFlow({
                       negativeCandidates.length > NEGATIVE_CANDIDATE_PREVIEW_LIMIT ? (
                         <Button
                           className="mt-[var(--space-4)] justify-self-start"
-                          onClick={() => setCandidatesExpanded(true)}
+                          onClick={() => {
+                            // The button leaves; continue on the first card it revealed.
+                            refocusIfLost(() =>
+                              document
+                                .querySelectorAll(".negative-candidates .negative-result-card")
+                                [NEGATIVE_CANDIDATE_PREVIEW_LIMIT]?.querySelector<HTMLElement>(
+                                  "[role='radio'], button, input:not([type='hidden'])",
+                                ),
+                            );
+                            setCandidatesExpanded(true);
+                          }}
                           type="button"
                           variant="outline"
                         >
@@ -1221,6 +1337,11 @@ export function OnboardingFlow({
                         work={work}
                       />
                     ))}
+                    {stepTwoSearch.results.length >= WORK_SEARCH_RESULT_LIMIT ? (
+                      <p className="col-span-full text-[length:var(--text-caption-size)] text-text-muted">
+                        {onboardingStrings.searchLimited(stepTwoSearch.results.length)}
+                      </p>
+                    ) : null}
                   </section>
                 )}
               </div>

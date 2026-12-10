@@ -123,7 +123,10 @@ function SectionNavigation({
     if (list.scrollWidth <= list.clientWidth) return;
     const listBox = list.getBoundingClientRect();
     const itemBox = item.getBoundingClientRect();
-    if (itemBox.left < listBox.left || itemBox.right > listBox.right) {
+    // The right edge fades over as much room as the list keeps after its last chip; a chip under
+    // the fade is not "in view" (2026-12-10 audit [59]).
+    const fade = Number.parseFloat(getComputedStyle(list).paddingRight) || 0;
+    if (itemBox.left < listBox.left || itemBox.right > listBox.right - fade) {
       list.scrollLeft += itemBox.left - listBox.left - (listBox.width - itemBox.width) / 2;
     }
   }, [current]);
@@ -181,7 +184,14 @@ function SectionNavigation({
   );
 }
 
-function DnaSettings({ adjustmentCount }: Readonly<{ adjustmentCount: number }>) {
+function DnaSettings({
+  adjustmentCount,
+  dnaCreated,
+}: Readonly<{ adjustmentCount: number; dnaCreated: boolean }>) {
+  const actionClassName = buttonClassName({
+    className: "w-full px-[var(--space-4)] text-center font-bold sm:w-fit",
+    variant: "outline",
+  });
   return (
     <SettingsPanel
       description={settingsStrings.dna.description}
@@ -189,22 +199,29 @@ function DnaSettings({ adjustmentCount }: Readonly<{ adjustmentCount: number }>)
       id="settings-section-dna"
       title={settingsStrings.dna.title}
     >
-      <SettingsRow
-        action={
-          <Link
-            className={buttonClassName({
-              className: "w-full px-[var(--space-4)] text-center font-bold sm:w-fit",
-              variant: "outline",
-            })}
-            search={{ mode: "adjust" }}
-            to="/taste"
-          >
-            {settingsStrings.dna.action}
-          </Link>
-        }
-        title={settingsStrings.dna.adjustmentCount(adjustmentCount)}
-        titleAs="p"
-      />
+      {/* Before the first onboarding there is no DNA whose adjustments could be 「すべて自動」
+          (2026-12-10 audit [59]). */}
+      {dnaCreated ? (
+        <SettingsRow
+          action={
+            <Link className={actionClassName} search={{ mode: "adjust" }} to="/taste">
+              {settingsStrings.dna.action}
+            </Link>
+          }
+          title={settingsStrings.dna.adjustmentCount(adjustmentCount)}
+          titleAs="p"
+        />
+      ) : (
+        <SettingsRow
+          action={
+            <Link className={actionClassName} to="/onboarding">
+              {settingsStrings.dna.createAction}
+            </Link>
+          }
+          title={settingsStrings.dna.notCreated}
+          titleAs="p"
+        />
+      )}
     </SettingsPanel>
   );
 }
@@ -271,6 +288,7 @@ export function SettingsFlow({
     exportUserData,
     externalWorks,
     inspectImportJson,
+    onboardingCompletedAt,
     policies,
     replaceFromExport,
     savePolicies,
@@ -311,7 +329,10 @@ export function SettingsFlow({
         />
         <div className="grid min-w-0 gap-[var(--space-12)]">
           <PolicySettings policies={policies} savePolicies={savePolicies} />
-          <DnaSettings adjustmentCount={adjustmentCount} />
+          <DnaSettings
+            adjustmentCount={adjustmentCount}
+            dnaCreated={onboardingCompletedAt !== null}
+          />
           <DataSettings
             currentCatalog={catalogIdentity}
             deleteAllData={deleteAllData}

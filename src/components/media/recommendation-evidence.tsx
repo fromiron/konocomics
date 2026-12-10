@@ -82,7 +82,8 @@ export function ConfidenceLabel({
         className,
       )}
     >
-      {prefix}: {label}
+      {/* Full-width colon, like the rest of the Japanese UI (audit [56]). */}
+      {prefix}：{label}
     </p>
   );
 }

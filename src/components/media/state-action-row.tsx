@@ -52,16 +52,23 @@ function removalHandlersFor({
 export function QuietTextAction({
   className,
   danger = false,
+  disabled = false,
+  onClick,
   surface = "page",
   ...props
 }: QuietTextActionProps) {
   const onCover = surface === "cover";
 
+  // `aria-disabled`, not `disabled`: a busy action keeps the keyboard focus (03 §0).
   return (
     <button
       {...props}
+      aria-disabled={disabled || undefined}
+      onClick={(event) => {
+        if (!disabled) onClick?.(event);
+      }}
       className={cn(
-        "quiet-text-action inline-flex min-h-[var(--control-min-size)] min-w-[var(--control-min-size)] items-center px-[var(--space-1)] text-left transition-colors duration-[var(--motion-duration-feedback)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none",
+        "quiet-text-action inline-flex min-h-[var(--control-min-size)] min-w-[var(--control-min-size)] items-center px-[var(--space-1)] text-left transition-colors duration-[var(--motion-duration-feedback)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring aria-disabled:cursor-not-allowed aria-disabled:opacity-45 motion-reduce:transition-none",
         onCover && "quiet-text-action--cover focus-visible:ring-offset-0",
         !onCover && "focus-visible:ring-offset-2 focus-visible:ring-offset-canvas",
         danger && "quiet-text-action--danger",
@@ -158,12 +165,13 @@ export function CoverSaveToggle({
       }
       aria-pressed={planned}
       className={cn(
-        "cover-save-toggle grid size-[var(--control-min-size)] shrink-0 place-items-center rounded-full transition-colors duration-[var(--motion-duration-feedback)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-45 motion-reduce:transition-none",
+        "cover-save-toggle grid size-[var(--control-min-size)] shrink-0 place-items-center rounded-full transition-colors duration-[var(--motion-duration-feedback)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 motion-reduce:transition-none",
         saveStamping && "confirm-stamp",
         className,
       )}
-      disabled={busy}
+      aria-disabled={busy || undefined}
       onClick={() => {
+        if (busy) return;
         saveMarkPressed();
         onPlanned();
       }}

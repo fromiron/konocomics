@@ -443,14 +443,7 @@ describe("SettingsFlow data ownership", () => {
     await waitFor(() => expect(testState.inspectImportJson).toHaveBeenCalledTimes(1));
     expect(screen.getByText(settingsStrings.data.import.preview.workCount(1))).toBeTruthy();
     expect(screen.getByText(settingsStrings.data.import.verified("backup.json"))).toBeTruthy();
-    expect(
-      screen.getByText(
-        settingsStrings.data.import.preview.catalogMismatch(
-          exportFile.catalogVersion,
-          catalog.catalogVersion,
-        ),
-      ),
-    ).toBeTruthy();
+    expect(screen.getByText(settingsStrings.data.import.preview.catalogMismatch)).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
 
     fireEvent.click(
@@ -537,18 +530,22 @@ describe("SettingsFlow data ownership", () => {
     const submit = screen.getByRole("button", {
       name: settingsStrings.data.delete.confirm.action,
     });
-    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
 
     fireEvent.change(confirmation, { target: { value: "削 除" } });
-    expect((submit as HTMLButtonElement).disabled).toBe(true);
+    expect(submit.getAttribute("aria-disabled")).toBe("true");
     fireEvent.change(confirmation, { target: { value: settingsStrings.data.delete.keyword } });
-    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    expect(submit.getAttribute("aria-disabled")).not.toBe("true");
     fireEvent.click(submit);
 
     await waitFor(() =>
       expect(testState.deleteAllData).toHaveBeenCalledWith(catalog.catalogVersion),
     );
-    expect(testState.navigate).toHaveBeenCalledWith({ to: "/", replace: true });
+    expect(testState.navigate).toHaveBeenCalledWith({
+      to: "/",
+      replace: true,
+      state: { dataDeleted: true },
+    });
   });
 
   it("keeps the delete dialog open and does not redirect when mutation readback is indeterminate", async () => {

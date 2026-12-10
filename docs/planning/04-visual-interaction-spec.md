@@ -66,7 +66,7 @@
 - 구현: `:root`가 `butter`를 갖고 `[data-accent="<id>"]`가 나머지 다섯을 덮는다. 같은 블록이 선택 목록의 견본 색도 정한다(견본 요소에 `data-accent`를 붙인다). 허용 id 목록은 한 모듈이 소유하고 첫 paint 전 적용 script·CSS 검사·selector가 함께 쓴다. 선택·저장·적용은 `03` §0 「accent 선택」과 `05` §6이 정한다.
 - 대비(sRGB gamut 매핑 후 WCAG 2 계산): 여섯 테마 모두 on-accent/accent ≥ 4.5:1, accent 글자/`--canvas`·`--surface-1`·`--surface-2` ≥ 4.5:1, focus ring/인접 표면(`--surface-3` 포함) ≥ 3:1(최소 金赤 5.9:1)이다. 파생 상태의 on-accent 대비도 hover·active에서 4.5:1 이상이다(최소 金赤 active 4.6:1). 값을 바꾸면 이 표를 다시 계산한다.
 - **밝은 종이 면 위에서는 accent를 글자색으로 쓰지 않는다 — 강조는 굵기로 한다.** 밝은 accent(バターイエロー·ライム·ペーパーホワイト 등)는 종이 위에서 사라지므로, 말풍선(추천 이유·상세 상성·온보딩 웰컴)·판매순 발견 배너 안의 강조·아이브로·focus ring은 먹 토큰(`--discovery-ink`)과 굵기로 표시한다. 종이 범위는 `--accent-ink`를 먹으로 재정의한다. accent 채움(+`--on-accent` 글자)은 종이 범위 밖의 조작에만 쓴다.
-- **danger·warning은 색만으로 전달하지 않고 어떤 accent와도 구별되어야 한다.** 위험·경고는 항상 아이콘·문구·제목(「危険な操作」·「注意」 등)이나 보더 형태를 함께 갖는다. 2026-11-11에 이전 `--danger` `oklch(0.65 0.22 25)`가 金赤와 거의 같아(OKLab ΔE 0.08) 전 테마 공통으로 더 차가운 빨강 `oklch(0.64 0.21 15)`로 옮겼다(金赤와 ΔE 0.11, 다른 accent와 ≥ 0.21; 글자 대비 canvas 5.4·surface-1 5.2·surface-2 4.8:1).
+- **danger·warning은 색만으로 전달하지 않고 어떤 accent와도 구별되어야 한다.** 위험·경고는 항상 아이콘·문구·제목(「危険な操作」·「注意」 등)이나 보더 형태를 함께 갖는다. 2026-11-11에 이전 `--danger` `oklch(0.65 0.22 25)`가 金赤와 거의 같아(OKLab ΔE 0.08) 전 테마 공통으로 더 차가운 빨강 `oklch(0.64 0.21 15)`로 옮겼다(金赤와 ΔE 0.11, 다른 accent와 ≥ 0.21; 글자 대비 canvas 5.4·surface-1 5.2·surface-2 4.8:1). 2026-12-10 감사 [11]: danger 면(`--surface-danger-soft` 8%·hover `--surface-danger-hover` 16%, `--surface-1`과 oklab 혼합) 위의 위험 조작 라벨은 `--danger-ink`(`--danger` 78% + white)를 쓴다(계산 대비 약 6.5:1 이상). 상세 「あなたとの相性」의 caution 제목 「好みと異なる点」도 같은 면 위 라벨이므로 `--danger-ink`를 쓴다(감사 [57], `--warn`은 작품에 따라 4.41:1). 위험 버튼·대화상자 「削除する」의 hover·active는 danger 면을 짙게 할 뿐 accent를 쓰지 않으며, accent hover는 기본 변형에만 적용한다.
 - `--accent`는 **의미를 가질 때만** 사용: konomi, 상위 취향, 주요 CTA, 선택, focus ring. 장식적 사용 금지.
   - 2026-11-11 사용자 결정: 「주요 CTA」는 제품 자신의 주요 액션이다. 외부 판매처로 나가는 링크(작품 상세의 라쿠텐 구매·검색 링크)는 accent 채움 대신 중립 보조 버튼(`outline`, `surface-2` 면)을 쓴다(`03` §6). 온보딩 stepper의 현재 단계 블록은 내비게이션 현재 위치와 같은 「현재 위치」 의미의 accent다.
 - 본문/보조 텍스트와 모든 interaction state는 구현 viewport에서 WCAG AA 대비를 확인한다. accent 채움 위에는 흰색이 아니라 `--on-accent`를 사용한다.
@@ -85,6 +85,7 @@
 - 일본어와 라틴이 섞인 디스플레이(`あなたの Manga DNA`)는 Space Grotesk 뒤에 Noto Sans JP를 명시적으로 폴백한다. 일본어 글리프를 Arial에 맡기지 않는다.
 - 타입 스케일(모바일 기준, 데스크톱 +1단): 12 / 14(본문) / 16(강조 본문) / 20(섹션) / 28(페이지 h1) / 40(랜딩 hero). 행간 본문 1.7 (일본어), 표제 1.3.
 - 숫자·데이터 레이블은 `font-feature-settings: "tnum"` (별도 모노 폰트 도입하지 않음).
+- (2026-12-10 감사 [46]) 굵기는 표의 로드 굵기만 쓴다: 순위 숫자·배지는 Space Grotesk 700(900을 지정해도 700으로 그려졌다), 판매순 배너 답·같은 작가 배너 아이브로는 Noto Sans JP 700이다. 판매순 배너 질문은 타입 스케일의 `--text-subheading-size`(16→20px)다. 예외로 기록하는 값: 랜딩 hero 워드마크 h1은 `--landing-logo-size`(로고 조판 크기, 타입 스케일 밖)이고, 판매순 배너의 답 버튼 면은 `--discovery-button`(순백)이다 — 말풍선의 순백 금지는 배너 버튼에는 적용하지 않는다. `rounded-full`은 `--radius-pill`과 같은 렌더이므로 그대로 둔다.
 - 폰트는 framework-neutral `@font-face` 또는 승인된 self-host package로 로드하고 `font-display: swap`과 fallback metric을 사용한다. `next/font`에 의존하지 않는다.
 
 타입 값과 역할은 아래 2단 토큰으로 소유한다. primitive는 실제 값을, semantic은 문맥을 나타낸다.
@@ -125,6 +126,7 @@
 - 4px 기본 단위. primitive 간격은 `--space-1` / `--space-2` / `--space-3` / `--space-4` / `--space-5` / `--space-6` / `--space-7` / `--space-8` / `--space-12` / `--space-24` = 4/8/12/16/20/24/28/32/48/96px로 제한한다. 2/6/10/14/18px은 보더·아이콘 광학 보정·44px 타깃 내부 패딩처럼 역할이 명시된 컴포넌트 예외만 허용한다.
 - semantic 간격은 `--space-content-tight` 4, `--space-content` 8, `--space-content-loose` 12, `--space-section` 32, `--space-section-large` 48, `--space-section-xl` 96px이다. `--space-section-xl`은 선반과 구분하는 큰 블록의 바깥 간격에 사용한다. `/recommendations` 전용으로 같은 묶음의 선반 사이 `--space-shelf`(= `--space-section-large`, 48px)와 묶음 사이 `--space-shelf-group`(64px)을 둔다.
 - 화면 좌우 패딩은 `--layout-page-padding` mobile 16 / desktop 24, 페이지 시작 간격은 `--layout-page-block-start` mobile 32 / desktop 48이다. 바깥 page container가 이 값을 소유하며 내부 카드가 다시 화면 패딩을 만들지 않는다.
+- 2026-12-10 감사 [7]: AppShell route-content는 첫 viewport 높이(desktop은 상단 navigation을 뺀 높이)를 최소 높이로 가져 footer가 항상 첫 화면 아래에서 시작한다. 데이터를 늦게 받는 화면에서 footer가 화면을 가로질러 밀려나는 레이아웃 이동을 만들지 않는다. `/recommendations`의 판매순 발견 배너는 조회 중 같은 높이의 조용한 자리(`surface-1`, 모션 없음, `aria-hidden`)를 먼저 차지하고, 조회 실패·후보 없음일 때만 자리를 돌려준다.
 - 일반 본문 끝과 footer 사이의 여백은 공용 AppShell route-content의 `padding-bottom: var(--space-section-large)` 48px이다. 마지막 캐러셀의 별도 margin이나 각 화면의 일반 bottom padding은 사용하지 않는다. tray·고정 CTA·하단 navigation의 회피 공간은 아래 계약대로 별도 유지한다.
 - 고정 UI 회피값만 별도 semantic 역할로 둔다. `--layout-safe-area-bottom`은 기기 safe area, `--layout-mobile-navigation-clearance`는 모바일 nav+safe area, `--layout-onboarding-tray-clearance`는 선택 tray가 있는 온보딩의 하단 여백, `--layout-taste-action-clearance`는 고정 추천 CTA가 있는 취향 화면의 하단 여백을 소유한다. 취향 화면 값은 mobile `calc(160px + safe area)`이고 desktop에서 120px로 바뀐다. 온보딩 값은 2026-11-11 사용자 위임 디자인 결정으로 mobile 하단 패널의 실제 높이와 같다: 기본값은 한 줄 tray(44px 행 + 위아래 `--space-3` + 1px 괘선 + safe area)이고, 패널이 화면 하단에 고정된 동안 패널이 자기 높이를 이 토큰으로 알린다(STEP 2 패널·선택 썸네일을 펼친 tray처럼 높이가 달라져도 같다). 온보딩 화면의 스크롤 끝 여백(푸터 포함)과 `scroll-padding-bottom`, 한도 안내의 위치가 이 값을 쓰므로 스크롤 끝에서도, 키보드 focus 이동에서도 조작이 패널 아래에 머물지 않는다. desktop 패널은 sticky이므로 값을 쓰지 않는다.
 - 콘텐츠 최대폭: shelf 중심 `/recommendations`·landing·`/taste`·작품 상세는 `--layout-width-media` 1200, form 640을 기본으로 한다. 온보딩 shelf는 1120(desktop 우측 sticky 선택 패널 `--layout-width-onboarding-panel` 20rem), 읽기·안내 블록은 760, 전역 nav는 1200을 사용한다.
@@ -208,7 +210,7 @@
 2. **움직임에는 원인과 방향이 있다.** 근거는 표지에서 자라나고 이웃이 비켜 준다. 아무것도 튀지 않는다.
 3. **의도를 기다린다.** 200ms 호버 의도를 확인하고, 휠·수동 스크롤 중에는 열지 않는다.
 4. **키보드가 동등하다.** focus-visible로 같은 것이 열리고 Esc로 닫힌다. 닫힌 패널은 `inert`다.
-5. **재질은 하나씩.** 테두리 없는 면 → hover 때 `surface-2`, 그림자는 표지에만, 밝은 면은 말풍선뿐이다(무대 카드는 흐린 표지 배경을 깐 프레임이 그 재질이며 프레임의 기존 테두리는 `03` §5대로 유지한다).
+5. **재질은 하나씩.** 테두리 없는 면 → hover 때 `surface-2`, 그림자는 표지에만, 밝은 면은 말풍선뿐이다(무대 카드는 흐린 표지 배경을 깐 프레임이 그 재질이며 프레임의 기존 테두리는 `03` §5대로 유지한다. 랜딩 마무리 패널도 같은 흐린 표지 배경 프레임이므로 같은 테두리를 쓴다 — 2026-12-10 감사 [43] 확인).
 6. **토큰으로 움직인다.** 카드와 패널의 전환은 `--motion-duration-value`, `--motion-duration-reveal-step`, `--motion-ease-signature`, `--motion-ease-direct` 토큰을 쓴다. reduced-motion에서는 같은 정보가 즉시 나타난다.
 
 **규칙**
@@ -274,7 +276,7 @@
 ### 4.1 기본 규칙
 
 - 항상 원본 비율(`object-fit: contain`), 크롭 금지. 프레임 비율은 3:4.3 고정 박스에 contain.
-- 소스 크기: thumb `_ex=200x200` / 카드 `_ex=400x400` / 상세 hero `_ex=600x600`. `_ex` 확대는 비공식 동작이므로 `onError`에서 200x200 폴백 필수.
+- 소스 크기: thumb `_ex=200x200` / 카드 `_ex=400x400` / 상세 hero `_ex=600x600`. `_ex` 확대는 비공식 동작이므로 `onError`에서 200x200 폴백 필수. 2026-12-10 감사 [20]: `_ex`는 라쿠텐 썸네일 호스트(`thumbnail.image.rakuten.co.jp`)에만 붙인다. 출판사 등 다른 호스트의 표지는 원래 URL 그대로 쓰며, 더 작은 사본이 없으므로 한 번 실패하면 바로 placeholder로 끝낸다.
 - `loading="lazy"`(뷰포트 첫 화면 제외), `decoding="async"`. 컨테이너에 aspect-ratio를 지정해 CLS 0.
 - 추천 1위 표지는 첫 viewport의 LCP 후보이므로 대표 ISBN metadata와 이미지를 eager/high-priority로 요청한다. 나머지 표지 metadata는 각 표지 root가 실제 viewport에 진입할 때만 요청하고, 이미지는 lazy loading을 유지한다. metadata 해석은 화면 전체에서 최대 4개 동시 처리하며 hover/focus를 선행 fetch 신호로 쓰지 않는다.
 - 2026-10-01 상세 리디자인 승인: 모든 공용 CoverImage의 loading은 샘플 鈴木さん 커버의 16px 망점·1.2s 이동 시머다. 기존 surface/line/spacing 토큰을 사용하며 성공 시 기존 reveal-step/cinematic duration의 opacity 크로스페이드, 실패 placeholder는 즉시 표시한다. reduced-motion은 망점 이동을 제거하고 짧은 opacity만 허용한다. 실제 load/cache/fallback/lazy 경로를 유지하고 재생 버튼·가짜 지연은 만들지 않는다. 2026-11-11 위임 결정: 이미지를 받는 동안에도 자리는 빈 상자가 아니다 — 시머 망점 위에 §4.3 placeholder의 제목(과 자리가 넓으면 저자)을 함께 보이고, 이미지가 나타나면 시머와 함께 사라진다. 이 글자는 장식(`aria-hidden`)이며 접근 이름은 이미지의 `alt`가 가진다.
@@ -295,7 +297,7 @@
 
 ### 4.3 Placeholder 표지 (이미지 실패·부재)
 
-`--surface-raised` 배경 + 1px 보더 + 세로쓰기 느낌의 중앙 제목 텍스트(2줄 clamp, `--text-muted`) + 좌하단 저자. 스크린톤 12px 패턴을 우상단 모서리에만 둔다. 로딩 중에는 skeleton, 실패 확정 후 placeholder다(2026-11-11부터 로딩 중 skeleton에도 같은 제목을 얹는다, §4.1). 폭 7.5rem 이하에서는 저자를 생략하고, 4rem 이하의 작은 자리(홈 히어로 샘플·선택 표지 등)는 제목을 숨기지 않고 `--text-caption-size`·자리 폭 가득으로 줄여 보인다(2026-11-11 위임 결정; 이전에는 망점만 남아 빈 상자로 보였다).
+`--surface-raised` 배경 + 1px 보더 + 세로쓰기 느낌의 중앙 제목 텍스트(2줄 clamp, `--text-muted`) + 좌하단 저자. 스크린톤 12px 패턴을 우상단 모서리에만 둔다. 로딩 중에는 skeleton, 실패 확정 후 placeholder다(2026-11-11부터 로딩 중 skeleton에도 같은 제목을 얹는다, §4.1). 2026-12-10 감사 [1]·[2] 반영: 표지 metadata 조회가 아직 끝나지 않은 자리는 placeholder가 아니라 skeleton이며 접근 이름은 「{title}の表紙を読み込んでいます」다. placeholder의 접근 이름은 원인을 구분한다. 조회가 표지 없이 끝난 작품만 「…の表紙画像はありません。」이고, 조회 실패나 이미지 로드 실패는 「…の表紙を読み込めませんでした。」다. 모양은 같다. 폭 7.5rem 이하에서는 저자를 생략하고, 4rem 이하의 작은 자리(홈 히어로 샘플·선택 표지 등)는 제목을 숨기지 않고 `--text-caption-size`·자리 폭 가득으로 줄여 보인다(2026-11-11 위임 결정; 이전에는 망점만 남아 빈 상자로 보였다).
 
 ---
 
@@ -309,7 +311,7 @@
 - **static-first 기본값:** 고정 300/700의 최종 2톤 wordmark, 태그라인·CTA가 resolved introduction의 첫 paint부터 최종 DOM에 존재한다. 2026-10-05 사용자 결정으로 `好み`·「kono + mi = このみ」 caption과 설명 문장은 두지 않는다. CSS 기본값과 enhancement 실패 상태는 전부 최종 시각 상태다. eligible A가 시작된 뒤에도 최종 2톤 base·태그라인·CTA는 숨기거나 비활성화하지 않는다.
 - **오버레이 시퀀스(총 1.8초 이내, Motion A):** 최종 2톤 base 위의 별도 고정 300 ink monochrome wordmark overlay만 opacity로 합성한다. 0–400ms에는 base가 계속 보이는 상태에서 overlay opacity가 등장하고, 400–900ms에는 overlay가 1→0으로 사라져 base를 드러낸다. font-weight·color·layout·CTA는 애니메이션하지 않는다.
 - **태그라인 글자 등장(2026-10-01, React Bits SplitText 참고):** 같은 A 안에서 150ms부터 태그라인 글자가 45ms 간격으로 `opacity 0→1` + `translateY(0.55em→0)`, 글자당 700ms `cubic-bezier(0.2,0.7,0.2,1)`로 나타나며 전체가 1.8초 안에 끝난다. 태그라인 문구 단위 줄바꿈(`03` §1)과 레이아웃 폭은 변하지 않는다. 접근성: 태그라인 heading은 전체 문장 하나를 accessible name으로 갖고, 글자 단위 span은 `aria-hidden`이다. 스크린리더가 글자를 하나씩 읽지 않는다. resolved introduction이 처음 그려질 때부터 숨겨진 상태로 시작해야 하며, 이미 보인 글자를 다시 숨기는 깜빡임을 만들지 않는다.
-- **font:** marker를 먼저 기록한 뒤 `document.fonts.ready`를 기다린다. API가 없거나 reject하면 최종 정적 상태다.
+- **font:** marker를 먼저 기록한 뒤 `document.fonts.ready`를 최대 400ms 기다린다. API가 없거나 reject하거나 400ms 안에 끝나지 않으면 최종 정적 상태다(2026-12-10 감사 [31]: timeout 없이 기다리면 폰트가 늦을 때 h1이 수 초간 투명해 static-first·1.8초 예산을 어긴다).
 - **스킵·정리:** pointer/tap/click·keydown·wheel/scroll은 `preventDefault`나 전파 차단 없이 즉시 완료한다. 자연 완료·스킵·`pagehide`·unmount는 controls·timer·pending continuation과 모든 listener를 정리한다. CTA activation은 reveal을 완료하면서도 그대로 이동한다.
 - **재진입·reduced-motion:** marker가 이미 있으므로 reload/back/forward에서 재생하지 않는다. reduced-motion도 marker를 소비하고 §6의 대체 원칙을 따른다: overlay는 400ms opacity 크로스페이드만, 태그라인은 글자 분할·이동 없이 문장 전체가 300ms opacity로 나타난다. 실행 중 reduce로 바뀌면 남은 시퀀스를 즉시 완료하고 같은 session에서 다시 재생하지 않는다.
 

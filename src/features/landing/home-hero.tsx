@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { ArrowRightIcon } from "lucide-react";
 import type { CSSProperties } from "react";
@@ -24,7 +25,7 @@ export const landingCtaClassName = buttonClassName({
  * starts, an interrupted onboarding resumes its saved draft, a usable profile returns to its
  * recommendations, and a profile needing works keeps the existing recovery path.
  */
-export type LandingVisitorState = "new" | "resume" | "profile" | "recovery";
+export type LandingVisitorState = "pending" | "new" | "resume" | "profile" | "recovery";
 
 /** The single landing action: the accent button, with the magnet and confirm sparks (04 §6.2). */
 export function LandingCta({
@@ -32,6 +33,19 @@ export function LandingCta({
   visitor = "new",
 }: Readonly<{ className?: string; visitor?: LandingVisitorState }>) {
   const magnetRef = usePointerEffect<HTMLAnchorElement>("magnet");
+  if (visitor === "pending") {
+    // Holds the button's place, unseen and unfocusable, until the visitor's state is known.
+    return (
+      <span
+        aria-hidden="true"
+        className={cn(landingCtaClassName, "invisible", className)}
+        data-landing-visitor="pending"
+      >
+        {landingStrings.ctaByVisitor.new}
+        <ArrowRightIcon aria-hidden="true" className="size-4" />
+      </span>
+    );
+  }
   return (
     <Link
       className={cn(landingCtaClassName, "pointer-magnet", className)}
@@ -110,7 +124,7 @@ type HomeHeroProps = Readonly<{
   /** The sample taste the evidence stage shows, with its lead reasons by work ID. */
   sample: LandingSample;
   reasons: ReadonlyMap<string, SampleReason>;
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible(workId: string): void;
   /** `?landing=1`: a write-free bypass, so the hero reads and writes no storage. */
   storageFree?: boolean;
@@ -170,13 +184,25 @@ export function HomeHero({
       />
       <div className="landing-hero__action grid justify-items-start gap-[var(--space-2)]">
         <LandingCta className="w-full justify-center sm:w-fit" visitor={visitor} />
-        {visitor === "new" ? null : (
+        {visitor === "new" || visitor === "pending" ? null : (
           <p className="text-[length:var(--text-caption-size)] leading-[1.5] text-text-muted">
             {landingStrings.visitorNote[visitor]}
           </p>
         )}
-        <p className="text-[length:var(--text-caption-size)] leading-[1.5] text-text-muted [word-break:auto-phrase] [text-wrap:balance]">
-          {landingStrings.hero.trust(workCountFormat.format(recommendableWorkCount)).join(" · ")}
+        {/* Each point stays whole and keeps its trailing 「·」, so a narrow line never starts
+            with a separator (audit [40]). */}
+        <p className="text-[length:var(--text-caption-size)] leading-[1.5] text-text-muted">
+          {landingStrings.hero
+            .trust(workCountFormat.format(recommendableWorkCount))
+            .map((point, index, points) => (
+              <span key={point}>
+                <span className="whitespace-nowrap">
+                  {point}
+                  {index < points.length - 1 ? " ·" : null}
+                </span>
+                {index < points.length - 1 ? " " : null}
+              </span>
+            ))}
         </p>
       </div>
     </section>

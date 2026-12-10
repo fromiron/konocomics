@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -10,7 +11,7 @@ type RankingCardProps = Readonly<{
   workId: string;
   title: string;
   creators: readonly string[];
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   metadata?: ReactNode;
   metadataAccessibleLabel?: string;
   priority?: boolean;
@@ -83,7 +84,7 @@ export function RankingCard(props: RankingCardProps) {
             />
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute bottom-[var(--space-1)] left-[var(--space-2)] font-display text-[length:var(--font-size-32)] leading-none font-black text-text-strong tabular-nums [text-shadow:0_2px_10px_color-mix(in_oklch,var(--canvas)_80%,transparent)]"
+              className="pointer-events-none absolute bottom-[var(--space-1)] left-[var(--space-2)] font-display text-[length:var(--font-size-32)] leading-none font-bold text-text-strong tabular-nums [text-shadow:0_2px_10px_color-mix(in_oklch,var(--canvas)_80%,transparent)]"
               data-ranking-editorial-position="true"
             >
               {position}
@@ -152,7 +153,7 @@ export function rankingCardLinkLabel({
 type RankingCardBodyProps = Readonly<{
   title: string;
   creators: readonly string[];
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   metadata?: ReactNode;
   /** Drawn as the always-visible badge on the cover. */
   position?: number;
@@ -185,7 +186,8 @@ export function RankingCardBody({
           className="w-full shadow-[var(--shadow-cover-featured)]"
           coverUrl={coverUrl}
           creators={creators}
-          fit="cover"
+          // Portrait covers keep their whole page (no crop, AGENTS §1); only square sources fill.
+          fit="cover-square"
           onVisible={onCoverVisible}
           priority={priority}
           requestedSize={400}
@@ -194,7 +196,7 @@ export function RankingCardBody({
         {position === undefined ? null : (
           <span
             aria-hidden="true"
-            className="ranking-badge pointer-events-none absolute right-[var(--space-2)] bottom-[var(--space-2)] grid size-[var(--space-12)] place-items-center rounded-full bg-accent font-display text-[length:var(--font-size-16)] leading-none font-black text-on-accent shadow-[var(--shadow-floating-action)] tabular-nums"
+            className="ranking-badge pointer-events-none absolute right-[var(--space-2)] bottom-[var(--space-2)] grid size-[var(--space-12)] place-items-center rounded-full bg-accent font-display text-[length:var(--font-size-16)] leading-none font-bold text-on-accent shadow-[var(--shadow-floating-action)] tabular-nums"
             data-medal={medal}
             data-ranking-badge-position="true"
           >

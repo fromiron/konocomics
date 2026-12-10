@@ -1,9 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
+import { useState } from "react";
+
+import { Snackbar } from "@/components/layout/snackbar";
 
 import { BundledCatalogProvider } from "@/features/catalog/bundled-catalog-provider";
 import { LibraryFlow } from "@/features/library/library-flow";
 import { librarySearchSchema } from "@/lib/route-search";
-import { libraryStrings } from "@/lib/strings";
+import { externalDetailStrings, libraryStrings } from "@/lib/strings";
 
 export const Route = createFileRoute("/library")({
   ssr: false,
@@ -15,9 +18,21 @@ export const Route = createFileRoute("/library")({
 function LibraryPage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
+  // An external detail page that removed its work says so here, where the reader lands
+  // (2026-12-10 audit [58]).
+  const removedTitle = useLocation({ select: (location) => location.state.removedTitle });
+  const [removedNoticeClosed, setRemovedNoticeClosed] = useState(false);
 
   return (
     <BundledCatalogProvider>
+      <Snackbar
+        notice={
+          removedTitle === undefined || removedNoticeClosed
+            ? undefined
+            : { id: 1, text: externalDetailStrings.remove.done(removedTitle), tone: "status" }
+        }
+        onDismiss={() => setRemovedNoticeClosed(true)}
+      />
       <LibraryFlow
         activeState={search.state ?? null}
         favoriteOnly={search.favorite === "1"}

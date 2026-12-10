@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 
@@ -14,7 +15,7 @@ type WorkShelfProps = Readonly<{
   works: readonly Work[];
   selectionsByWorkId: ReadonlyMap<string, PositiveOnboardingEntry>;
   labels: Parameters<typeof AnchorCoverCard>[0]["labels"];
-  coverUrls?: ReadonlyMap<string, string | null>;
+  coverUrls?: ReadonlyMap<string, CoverSource>;
   onCoverVisible?: (workId: string) => void;
   onToggleSelection: (workId: string) => void;
   onToggleFavorite: (workId: string) => void;
@@ -34,8 +35,9 @@ export function WorkShelf({
   const [activeIndex, setActiveIndex] = useState(0);
   const reducedMotion = useReducedMotion();
 
+  // Arrow keys stop at either end instead of wrapping (04 §2.8, 2026-12-10 audit [48]).
   const moveFocus = (nextIndex: number) => {
-    const normalizedIndex = (nextIndex + works.length) % works.length;
+    const normalizedIndex = Math.min(Math.max(nextIndex, 0), works.length - 1);
     setActiveIndex(normalizedIndex);
     const nextCard = cardRefs.current[normalizedIndex];
     nextCard?.focus({ preventScroll: true });

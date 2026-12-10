@@ -52,16 +52,20 @@ export function ModalSurface({
         }
         showCloseButton={false}
       >
-        <Button
-          aria-label={libraryStrings.panel.close}
-          className="sticky top-0 z-2 ml-auto grid size-[var(--control-min-size)] min-h-[var(--control-min-size)] place-items-center bg-surface-1 text-[length:var(--font-size-20)] leading-none text-text-strong"
-          onClick={onClose}
-          size="icon"
-          type="button"
-          variant="ghost"
-        >
-          <XIcon aria-hidden="true" />
-        </Button>
+        {/* The close button sits in a full-width bar: content scrolls under the whole bar instead
+            of passing beside a lone button that covers the chips (2026-12-10 audit [59]). */}
+        <div className="sticky top-0 z-2 -mx-[var(--layout-page-padding)] flex justify-end bg-surface-1 px-[var(--layout-page-padding)]">
+          <Button
+            aria-label={libraryStrings.panel.close}
+            className="grid size-[var(--control-min-size)] min-h-[var(--control-min-size)] place-items-center text-[length:var(--font-size-20)] leading-none text-text-strong"
+            onClick={onClose}
+            size="icon"
+            type="button"
+            variant="ghost"
+          >
+            <XIcon aria-hidden="true" />
+          </Button>
+        </div>
         {children}
       </DialogContent>
     </Dialog>

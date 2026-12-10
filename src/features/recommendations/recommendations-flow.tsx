@@ -726,7 +726,12 @@ export function RecommendationsFlow({
         const result = await removeUserWorkIfUnchanged(removal.workId, removal.updatedAt);
         if (result !== "removed") {
           setStaleNoticeHold(null);
-          announce(recommendationStrings.announcements.undoConflict);
+          // Sighted users need this too: it takes the snackbar's place and leaves on its own.
+          setUndoNotice({
+            id: (undoNoticeSequence.current += 1),
+            text: recommendationStrings.announcements.undoConflict,
+            tone: "status",
+          });
           return;
         }
       }
@@ -769,6 +774,11 @@ export function RecommendationsFlow({
       action: {
         label: recommendationStrings.announcements.undo,
         onAction: () => void undoRemoval(removal),
+        // The keyboard lands on the restored card's link once it is back on the page.
+        focusAfter: () =>
+          document.querySelector<HTMLElement>(
+            `#${CSS.escape(`recommendation-shelf-work-${removal.workId}`)} a[href], #${CSS.escape(rankingShelfCardId(removal.workId))} a[href]`,
+          ),
       },
     });
   };
@@ -963,7 +973,20 @@ export function RecommendationsFlow({
         nextDisplayed[Math.min(Math.max(displayedIndex, 0), nextDisplayed.length - 1)];
       if (displayedIndex >= 0) activateLoadedMotionList();
       expandShelf.close();
-      setDisplay({ ...display, filters, excluded, survivors, result });
+      // Lens and discovery shelves keep their members and order until 「更新」: the removal takes
+      // out only the removed card, so the shelf being read does not regroup and jump down the
+      // page (03 §5, 2026-12-10 audit [27]).
+      const withoutRemoved = <T extends { entry: { workId: string } }>(items: readonly T[]) =>
+        items.filter((item) => item.entry.workId !== entry.workId);
+      const heldResult = {
+        ...result,
+        lensShelves: display.result.lensShelves
+          .map((lens) => ({ ...lens, items: withoutRemoved(lens.items) }))
+          .filter((lens) => lens.items.length > 0),
+        discoveryEntries: withoutRemoved(display.result.discoveryEntries),
+        titleById: new Map([...display.result.titleById, ...result.titleById]),
+      };
+      setDisplay({ ...display, filters, excluded, survivors, result: heldResult });
       setBackfillIds(addedIds);
       const removal: RecommendationRemoval = {
         kind,
@@ -1374,7 +1397,14 @@ export function RecommendationsFlow({
                 </section>
               </FeaturedRecommendationState>
             ) : display === null ? (
-              <FeaturedRecommendationState>{null}</FeaturedRecommendationState>
+              <FeaturedRecommendationState>
+                {/* Under 200ms no loading UI shows (03 §4), but the skeleton's space is held
+                    unseen, so the stage does not collapse and then push the page down when the
+                    cards arrive (2026-12-10 audit [56]). It carries no status to announce. */}
+                <div aria-hidden="true" className="invisible" data-recommendation-reserve>
+                  <RecommendationsSkeleton />
+                </div>
+              </FeaturedRecommendationState>
             ) : renderedEntries.length === 0 && displayedMood !== null ? (
               <FeaturedRecommendationState>
                 <section
@@ -1517,6 +1547,7 @@ export function RecommendationsFlow({
                     controlsPlacement="overlay"
                     onPageChange={expandShelf.close}
                     title={lens.title}
+                    keepPositionSpace
                     trackClassName={cn("!pb-[var(--space-1)]", EXPAND_SHELF_TRACK_CLASSNAME)}
                   >
                     {lens.items.map((item) => renderShelfCard(item, lens.variant))}
@@ -1563,6 +1594,7 @@ export function RecommendationsFlow({
                     onPageChange={expandShelf.close}
                     rankingKind="personalized-ranking"
                     title={recommendationStrings.shelves.ranking.title}
+                    keepPositionSpace
                     trackClassName={cn("!pb-[var(--space-1)]", EXPAND_SHELF_TRACK_CLASSNAME)}
                   >
                     {rankingEntries.map((item, index) => {
@@ -1647,6 +1679,14 @@ export function RecommendationsFlow({
             ) : null}
           </Suspense>
         ) : null}
+        {/* Announcements only: the visible outcome is the card itself or the snackbar, so this
+            line never lingers on screen over the shelves (2026-12-10 audit [14]). It stays out of
+            the corner stack, which holds only visible notices. */}
+        <p aria-atomic="true" aria-live="polite" className="sr-only">
+          {liveAnnouncement.text === "" ? null : (
+            <span key={liveAnnouncement.sequence}>{liveAnnouncement.text}</span>
+          )}
+        </p>
         <div
           className="fixed right-[var(--layout-page-padding)] bottom-[calc(var(--layout-mobile-navigation-clearance)+var(--space-4))] z-40 flex w-[min(var(--layout-width-form),calc(100vw-(var(--layout-page-padding)*2)))] flex-col items-end gap-[var(--space-2)] md:bottom-[var(--space-6)]"
           data-recommendation-notifications
@@ -1673,15 +1713,6 @@ export function RecommendationsFlow({
               </Button>
             </div>
           ) : null}
-          <p
-            aria-atomic="true"
-            aria-live="polite"
-            className={cn(snackbarClassName, "static max-w-full")}
-          >
-            {liveAnnouncement.text === "" ? null : (
-              <span key={liveAnnouncement.sequence}>{liveAnnouncement.text}</span>
-            )}
-          </p>
           <Snackbar
             className="static max-w-full"
             notice={undoNotice}

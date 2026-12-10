@@ -29,6 +29,7 @@ import {
   exportFilenameV1,
   serializeExportFileV1,
   type CurrentCatalogIdentity,
+  type DataTransferIssue,
   type DataMutationResult,
   type ExportFileV1,
   type ImportPreviewV1,
@@ -78,6 +79,21 @@ const exportedAtFormatter = new Intl.DateTimeFormat("ja-JP", {
   timeStyle: "short",
 });
 
+const SHOWN_ISSUE_LOCATIONS = 3;
+
+/** The rejected places in the file, in Japanese, at most three and then a count. */
+function issueLocation(issues: readonly DataTransferIssue[]): string | null {
+  if (issues.length === 0) return null;
+  const copy = settingsStrings.data.errors.location;
+  const names = issues
+    .slice(0, SHOWN_ISSUE_LOCATIONS)
+    .map(({ section, index }) =>
+      index === null ? copy.sections[section] : copy.item(copy.sections[section], index + 1),
+    );
+  const rest = issues.length - SHOWN_ISSUE_LOCATIONS;
+  return [...names, ...(rest > 0 ? [copy.more(rest)] : [])].join(copy.separator);
+}
+
 function transferErrorMessage(error: unknown): string {
   if (!(error instanceof DataTransferError)) {
     return settingsStrings.data.errors.unknown;
@@ -87,18 +103,31 @@ function transferErrorMessage(error: unknown): string {
     case "invalid-json":
       return settingsStrings.data.errors.invalidJson;
     case "invalid-format":
-      return settingsStrings.data.errors.invalidFormat(error.details);
+      return settingsStrings.data.errors.invalidFormat(issueLocation(error.issues));
     case "unsupported-schema-version":
       return settingsStrings.data.errors.unsupportedVersion(error.receivedVersion);
     case "unsupported-external-identity-version":
       return settingsStrings.data.errors.unsupportedExternalIdentity(error.receivedVersion);
     case "external-identity-invalid":
-      return settingsStrings.data.errors.externalIdentity(error.details);
+      return settingsStrings.data.errors.externalIdentity(issueLocation(error.issues));
     case "incompatible-profile-state":
-      return settingsStrings.data.errors.incompatibleProfile(error.details);
+      return settingsStrings.data.errors.incompatibleProfile;
   }
 
   return settingsStrings.data.errors.unknown;
+}
+
+/**
+ * An ISO timestamp in the device's own offset. The export file name takes the date as written,
+ * so a JST export at 8 a.m. is named for that day, not the UTC day before (2026-12-10 audit [59]).
+ */
+function localIsoTimestamp(now: Date) {
+  const offsetMinutes = -now.getTimezoneOffset();
+  const local = new Date(now.getTime() + offsetMinutes * 60_000).toISOString().slice(0, 23);
+  const sign = offsetMinutes >= 0 ? "+" : "-";
+  const hours = String(Math.floor(Math.abs(offsetMinutes) / 60)).padStart(2, "0");
+  const minutes = String(Math.abs(offsetMinutes) % 60).padStart(2, "0");
+  return `${local}${sign}${hours}:${minutes}`;
 }
 
 function triggerDownload(file: ExportFileV1, exportedAt: string) {
@@ -139,6 +168,8 @@ export function DataSettings({
   const [exportOrigin, setExportOrigin] = useState<"data" | "danger">("data");
   const [previewFilename, setPreviewFilename] = useState("");
   const [success, setSuccess] = useState<string | null>(null);
+  // Success stays beside the row that caused it, never over the button just pressed (audit [14]).
+  const [successAt, setSuccessAt] = useState<"export" | "import" | "danger">("export");
 
   const beginMutation = (action: Exclude<NonNullable<typeof busyAction>, "inspect">) => {
     if (mutationFence.current) return false;
@@ -161,10 +192,11 @@ export function DataSettings({
     if (!beginMutation("export")) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setExportOrigin(origin);
-    const exportedAt = new Date().toISOString();
+    const exportedAt = localIsoTimestamp(new Date());
     try {
       const file = await exportUserData(exportedAt, currentCatalog, excludedDraftEntries);
       triggerDownload(file, exportedAt);
+      setSuccessAt(origin === "danger" ? "danger" : "export");
       setSuccess(settingsStrings.data.export.started);
       setDialog(null);
     } catch (nextError) {
@@ -233,6 +265,7 @@ export function DataSettings({
       setDialog(null);
       setPreview(null);
       if (fileInputRef.current !== null) fileInputRef.current.value = "";
+      setSuccessAt("import");
       setSuccess(
         result.mode === "session-only"
           ? settingsStrings.data.import.successSessionOnly
@@ -268,10 +301,12 @@ export function DataSettings({
       setPreview(null);
       setDeleteConfirmation("");
       if (result.mode === "session-only") {
+        setSuccessAt("danger");
         setSuccess(settingsStrings.data.delete.successSessionOnly);
         return;
       }
-      await navigate({ to: "/", replace: true });
+      // The landing says the deletion happened instead of looking like a first visit (audit [59]).
+      await navigate({ to: "/", replace: true, state: { dataDeleted: true } });
     } catch (nextError) {
       setError(transferErrorMessage(nextError));
     } finally {
@@ -284,6 +319,18 @@ export function DataSettings({
     setDialog(null);
     setDeleteConfirmation("");
     setError(null);
+  };
+
+  /** The progress or result line for one row: export progress, then the last success there. */
+  const rowStatus = (row: "export" | "import" | "danger") => {
+    const exportRow = exportOrigin === "danger" ? "danger" : "export";
+    const text =
+      busyAction === "export" && row === exportRow
+        ? settingsStrings.data.export.exporting
+        : success !== null && successAt === row
+          ? success
+          : null;
+    return text === null ? null : <SettingsNotice tone="progress">{text}</SettingsNotice>;
   };
 
   const exportLabel = (origin: "data" | "danger") =>
@@ -322,24 +369,29 @@ export function DataSettings({
             {error !== null && dialog === null && errorAt === "export" ? (
               <SettingsNotice tone="error">{error}</SettingsNotice>
             ) : null}
+            {rowStatus("export")}
           </SettingsRow>
 
           <SettingsRow
             action={
-              <label className="relative w-full cursor-pointer has-[input:disabled]:cursor-not-allowed has-[input:disabled]:opacity-45 sm:w-fit">
+              <label className="relative w-full cursor-pointer has-[input[aria-disabled=true]]:cursor-not-allowed has-[input[aria-disabled=true]]:opacity-45 sm:w-fit">
+                {/* Busy, the picker refuses to open but keeps the keyboard focus (03 §0). */}
                 <input
                   accept=".json,application/json"
+                  aria-disabled={busyAction !== null || undefined}
                   className="peer absolute size-px opacity-0"
-                  disabled={busyAction !== null}
                   id="settings-import-file"
                   onChange={(event) => void handleImportFile(event)}
+                  onClick={(event) => {
+                    if (busyAction !== null) event.preventDefault();
+                  }}
                   ref={fileInputRef}
                   type="file"
                 />
                 <span
                   className={buttonClassName({
                     className:
-                      "pointer-events-none w-full gap-[var(--space-content)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring sm:w-fit",
+                      "pointer-events-none w-full gap-[var(--space-content)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring peer-focus-visible:outline-solid sm:w-fit",
                     variant: "outline",
                   })}
                 >
@@ -358,6 +410,7 @@ export function DataSettings({
                 {settingsStrings.data.import.inspecting}
               </SettingsNotice>
             ) : null}
+            {rowStatus("import")}
             {error !== null && dialog === null && errorAt === "import" ? (
               <SettingsNotice tone="error">{error}</SettingsNotice>
             ) : null}
@@ -392,10 +445,7 @@ export function DataSettings({
                 </dl>
                 {preview.catalogVersionMismatch ? (
                   <Notice className="settings-import-preview__warning" tone="warn">
-                    {settingsStrings.data.import.preview.catalogMismatch(
-                      preview.catalogVersion,
-                      currentCatalog.catalogVersion,
-                    )}
+                    {settingsStrings.data.import.preview.catalogMismatch}
                   </Notice>
                 ) : null}
                 <Button
@@ -456,17 +506,11 @@ export function DataSettings({
               <SettingsNotice tone="error">{error}</SettingsNotice>
             </div>
           ) : null}
+          {rowStatus("danger") === null ? null : (
+            <div className="sm:col-span-2">{rowStatus("danger")}</div>
+          )}
         </div>
       </SettingsPanel>
-
-      {success === null && busyAction !== "export" ? null : (
-        <p
-          className="fixed right-[var(--layout-page-padding)] bottom-[calc(var(--layout-mobile-navigation-clearance)+var(--space-4))] left-[var(--layout-page-padding)] z-65 mx-auto w-fit max-w-[calc(100%-(var(--layout-page-padding)*2))] rounded-[var(--radius-card)] bg-surface-1 px-[var(--space-4)] py-[var(--space-3)] text-text-strong shadow-[var(--shadow-raised)]"
-          role="status"
-        >
-          {busyAction === "export" ? settingsStrings.data.export.exporting : success}
-        </p>
-      )}
 
       {dialog?.kind === "export-recovery" ? (
         <SettingsDialog
@@ -539,10 +583,13 @@ export function DataSettings({
             >
               {settingsStrings.dialog.cancel}
             </Button>
+            {/* Replacing erases the current data, so it wears the destructive style like
+                「すべて削除」, not the accent of a primary step (2026-12-10 audit [59]). */}
             <Button
               disabled={busyAction === "replace"}
               onClick={() => void handleReplace()}
               type="button"
+              variant="destructive"
             >
               {busyAction === "replace"
                 ? settingsStrings.data.import.confirm.replacing
@@ -588,6 +635,19 @@ export function DataSettings({
               disabled={busyAction === "delete"}
               id="settings-delete-confirmation"
               onChange={(event) => setDeleteConfirmation(event.currentTarget.value)}
+              // Enter confirms once the keyword is typed, like the button; the Enter that ends
+              // an IME composition of 「削除」 does not (2026-12-10 audit [59]).
+              onKeyDown={(event) => {
+                if (
+                  event.key !== "Enter" ||
+                  event.nativeEvent.isComposing ||
+                  deleteConfirmation !== settingsStrings.data.delete.keyword
+                ) {
+                  return;
+                }
+                event.preventDefault();
+                void handleDelete();
+              }}
               spellCheck={false}
               type="text"
               value={deleteConfirmation}

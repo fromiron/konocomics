@@ -21,7 +21,10 @@ import { PageHeader } from "@/components/layout/page-header";
 import { pageEntryFadeProps, usePageEntryMotion } from "@/components/motion/use-page-entry-motion";
 import { parseExternalWorkDetailQuery } from "@/domain/catalog/external-work";
 import { LibraryRecordEditor } from "@/features/library/record-editor";
-import { WorkDetailShell } from "@/features/work-detail/work-detail-shell";
+import {
+  WorkDetailShell,
+  detailTitleSizeClassName,
+} from "@/features/work-detail/work-detail-shell";
 import { WorkMetaLine } from "@/features/work-detail/work-meta-line";
 import {
   type ExternalWorkLookupResult,
@@ -31,6 +34,7 @@ import {
 import {
   navigationStrings,
   coverStrings,
+  libraryStrings,
   workDetailStrings,
   externalDetailStrings,
 } from "@/lib/strings";
@@ -141,7 +145,9 @@ function ExternalDetailRecord({
             <span className="inline-flex min-h-6 w-fit items-center rounded-[var(--radius-pill)] border border-line px-[var(--space-content)] py-0.5 text-[length:var(--text-caption-size)] font-bold text-text-muted">
               {externalDetailStrings.badge}
             </span>
-            <h1 className="font-display text-[length:var(--font-size-28)] leading-[var(--line-height-heading)] [overflow-wrap:anywhere] text-text-strong">
+            <h1
+              className={`font-display ${detailTitleSizeClassName(record.title)} leading-[var(--line-height-heading)] [overflow-wrap:anywhere] text-text-strong`}
+            >
               {record.title}
             </h1>
             <p className="font-medium text-text-muted">
@@ -177,7 +183,9 @@ function ExternalDetailRecord({
               className="text-[length:var(--font-size-16)] font-bold text-text-strong"
               id="external-work-state-heading"
             >
-              {workDetailStrings.state.heading}
+              {/* The editor's first group is already 「読書状態」, so the section is named for the
+                  whole record (2026-12-10 audit [58]). */}
+              {libraryStrings.editor.heading}
             </h2>
             <LibraryRecordEditor
               busy={busy}
@@ -281,7 +289,7 @@ function ExternalWorkDetailQuery({ queryString }: Readonly<{ queryString: string
       if (result === "removed") {
         removed.current = true;
         setRemoveTarget(null);
-        await navigate({ to: "/library" });
+        await navigate({ to: "/library", state: { removedTitle: removeTarget.title } });
         document.getElementById("app-content")?.focus({ preventScroll: true });
       } else if (result === "already-absent") {
         setRemoveTarget(null);

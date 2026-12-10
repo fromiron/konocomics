@@ -43,6 +43,7 @@ function providerItem(overrides: Partial<RakutenBookItem> = {}): RakutenBookItem
 function renderSearch(options?: {
   isCatalogAdded?: (workId: string) => boolean;
   isExternalAdded?: (item: RakutenBookItem) => boolean;
+  isExternalSameWork?: (item: RakutenBookItem) => boolean;
   onAddCatalog?: (work: Work) => Promise<LibraryAddOutcome>;
   onAddExternal?: (item: RakutenBookItem) => Promise<LibraryAddOutcome>;
 }) {
@@ -57,6 +58,7 @@ function renderSearch(options?: {
       catalog={catalog}
       isCatalogAdded={options?.isCatalogAdded ?? (() => false)}
       isExternalAdded={options?.isExternalAdded ?? (() => false)}
+      isExternalSameWork={options?.isExternalSameWork}
       onAddCatalog={onAddCatalog}
       onAddExternal={onAddExternal}
     />,
@@ -134,6 +136,25 @@ describe("WorkSearchSheet", () => {
     await waitFor(() => expect(onAddExternal).toHaveBeenCalledWith(external, "planned"));
   });
 
+  it("shows another volume of a registered external work as the same work, not as addable", async () => {
+    const otherVolume = providerItem({ title: "プロバイダー作品（2）", isbn: "9784101010021" });
+    testState.searchRakutenBooks.mockResolvedValue([otherVolume]);
+    const { onAddExternal } = renderSearch({ isExternalSameWork: () => true });
+    fireEvent.change(screen.getByRole("searchbox", { name: libraryStrings.search.label }), {
+      target: { value: "プロバイダー作品" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: libraryStrings.search.rakutenExpand }));
+
+    const sameWork = await screen.findByRole("button", {
+      name: libraryStrings.search.sameWorkAdded,
+    });
+    expect(
+      sameWork.getAttribute("aria-disabled") ?? String(sameWork.hasAttribute("disabled")),
+    ).toBe("true");
+    fireEvent.click(sameWork);
+    expect(onAddExternal).not.toHaveBeenCalled();
+  });
+
   it("does not claim success when an atomic add has an unknown result", async () => {
     const onAddCatalog = vi
       .fn<(work: Work) => Promise<LibraryAddOutcome>>()
@@ -161,8 +182,8 @@ describe("WorkSearchSheet", () => {
     expect(
       screen
         .getByRole("button", { name: libraryStrings.search.rakutenExpand })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
     expect(testState.searchRakutenBooks).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: libraryStrings.filteredEmpty.clearSearch }));
     expect(screen.queryByText(searchStrings.tooLong)).toBeNull();
@@ -206,8 +227,8 @@ describe("WorkSearchSheet", () => {
     expect(
       screen
         .getByRole("button", { name: libraryStrings.search.rakutenSearching })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
     const signal: AbortSignal = testState.searchRakutenBooks.mock.calls[0]![1];
     fireEvent.change(input, { target: { value: "second" } });
     expect(signal.aborted).toBe(true);
@@ -247,15 +268,15 @@ describe("WorkSearchSheet", () => {
       expect(
         screen
           .getByRole("button", { name: libraryStrings.search.rakutenExpand })
-          .hasAttribute("disabled"),
-      ).toBe(true);
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
       online.mockReturnValue(true);
       fireEvent(window, new Event("online"));
       expect(
         screen
           .getByRole("button", { name: libraryStrings.search.rakutenExpand })
-          .hasAttribute("disabled"),
-      ).toBe(false);
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true");
       expect(testState.searchRakutenBooks).not.toHaveBeenCalled();
     } finally {
       online.mockRestore();

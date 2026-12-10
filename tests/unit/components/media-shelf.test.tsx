@@ -121,6 +121,34 @@ describe("MediaShelf", () => {
     expect(endFade?.classList.contains("hidden")).toBe(true);
   });
 
+  it("leaves focus on a card after Tab rested on a heading arrow that was never usable", () => {
+    const { container } = render(
+      <MediaShelf title="Shelf">
+        <button type="button">First</button>
+        <button type="button">Second</button>
+        <button type="button">Third</button>
+      </MediaShelf>,
+    );
+    const track = container.querySelector<HTMLElement>("[data-media-shelf-track]");
+    if (track === null) throw new Error("Missing track");
+    Object.defineProperties(track, {
+      clientWidth: { configurable: true, value: 100 },
+      scrollLeft: { configurable: true, value: 0, writable: true },
+      scrollWidth: { configurable: true, value: 300 },
+    });
+    fireEvent.scroll(track);
+    const previous = screen.getByRole<HTMLButtonElement>("button", { name: /前へ/ });
+    // A disabled heading arrow stays focusable, so Tab passes over it at the start.
+    previous.focus();
+    fireEvent.scroll(track);
+    const card = screen.getByRole("button", { name: "Second" });
+    card.focus();
+    track.scrollLeft = 100;
+    fireEvent.scroll(track);
+
+    expect(document.activeElement).toBe(card);
+  });
+
   it("pages by the card area inside the faded bleed inset", () => {
     const onPageChange = vi.fn();
     const { container } = render(

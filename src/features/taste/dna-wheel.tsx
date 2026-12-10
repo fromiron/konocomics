@@ -174,7 +174,7 @@ export function DnaWheel({
                   : `${explanationLexicon.factorLabels[selected.factorId]}: ${tasteStrings.factorValue(selected.value)}`}
               </p>
             </div>
-            <div className="min-w-0">
+            <div className="taste-dna-emblem__summary min-w-0">
               <p className="taste-dna-statement">
                 {axes.slice(0, 3).map((axis, index) => (
                   <span key={axis.factorId}>
@@ -185,7 +185,7 @@ export function DnaWheel({
                   </span>
                 ))}
               </p>
-              <p className="mt-[var(--space-2)] mb-[var(--space-4)] text-[length:var(--text-caption-size)] text-text-muted">
+              <p className="taste-dna-basis mt-[var(--space-2)] mb-[var(--space-4)] text-[length:var(--text-caption-size)] text-text-muted">
                 {strings.basis(summary.analyzedWorkIds.length)}
               </p>
               <ul className="m-0 grid list-none gap-[var(--space-1)] p-0">

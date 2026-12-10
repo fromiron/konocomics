@@ -3,7 +3,7 @@ import {
   deriveExternalWorkIdentityV1,
   type ExternalWorkIdentityV1,
 } from "@/domain/catalog/external-work";
-import { isbnIdentityKey } from "@/domain/catalog/normalize";
+import { isbnIdentityKey, stripDisplayVolumeSuffix } from "@/domain/catalog/normalize";
 import type { RakutenBookItem } from "@/infrastructure/rakuten";
 
 import type { ExternalWorkRecord } from "./records";
@@ -49,7 +49,9 @@ export async function createPlannedExternalWorkRecord(
   const identity = await createExternalWorkIdentity(item.title, item.author);
   return parseExternalWork({
     ...identity,
-    title: item.title,
+    // The record is the work, not the volume listed: 「クッキングパパ（180）」 is kept as
+    // 「クッキングパパ」 (audit [35]). The identity above already ignores the volume.
+    title: stripDisplayVolumeSuffix(item.title),
     creators: [item.author],
     isbnSamples: [item.isbn],
     ...(item.imageUrl === undefined ? {} : { coverUrl: item.imageUrl }),

@@ -3,8 +3,10 @@ import { createWorkSearchIndex } from "@/lib/work-search";
 
 export { normalizeWorkQuery } from "@/lib/work-search";
 export type WorkSearch = Readonly<{ search(query: string, limit?: number): Work[] }>;
+/** The most results a query shows; reaching it is said aloud and on screen (audit [49]). */
+export const WORK_SEARCH_RESULT_LIMIT = 30;
 export function createWorkSearch(works: readonly Work[]): WorkSearch {
-  return createWorkSearchIndex(works, 30);
+  return createWorkSearchIndex(works, WORK_SEARCH_RESULT_LIMIT);
 }
 
 const EXCLUDED_MATCH_WINDOW = 8;

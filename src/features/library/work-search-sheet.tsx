@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { BookmarkIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -29,12 +30,14 @@ export type LibraryAddOutcome = "added" | "already-exists" | "preserved-unknown"
 
 type WorkSearchSheetProps = Readonly<{
   catalog: CatalogV1;
-  catalogCoverUrls?: ReadonlyMap<string, string | null>;
+  catalogCoverUrls?: ReadonlyMap<string, CoverSource>;
   onCatalogCoverVisible?(workId: string): void;
   onSearchResultsChange?(workIds: readonly string[]): void;
   emptyContent?: ReactNode;
   isCatalogAdded(workId: string): boolean;
   isExternalAdded(item: RakutenBookItem): boolean;
+  /** Another volume of this listing's work is already in the library (audit [35]). */
+  isExternalSameWork?(item: RakutenBookItem): boolean;
   onAddCatalog(work: Work, state: LibraryAddState): Promise<LibraryAddOutcome>;
   onAddExternal(item: RakutenBookItem, state: LibraryAddState): Promise<LibraryAddOutcome>;
 }>;
@@ -47,6 +50,7 @@ export function WorkSearchSheet({
   emptyContent,
   isCatalogAdded,
   isExternalAdded,
+  isExternalSameWork,
   onAddCatalog,
   onAddExternal,
 }: WorkSearchSheetProps) {
@@ -161,7 +165,9 @@ export function WorkSearchSheet({
     const catalogMatch = catalogWorkForRakutenItem(catalog, item);
     const key = `rakuten:${item.isbn}`;
     const alreadyAdded =
-      catalogMatch === undefined ? isExternalAdded(item) : isCatalogAdded(catalogMatch.id);
+      catalogMatch === undefined
+        ? isExternalAdded(item) || isExternalSameWork?.(item) === true
+        : isCatalogAdded(catalogMatch.id);
     if (busyKey !== undefined || addInFlight.current || alreadyAdded) return;
     addInFlight.current = true;
     setBusyKey(key);
@@ -399,9 +405,13 @@ export function WorkSearchSheet({
             <ul className="m-0 grid list-none p-0">
               {provider.items.map((item) => {
                 const catalogMatch = catalogWorkForRakutenItem(catalog, item);
+                const sameWork =
+                  catalogMatch === undefined &&
+                  !isExternalAdded(item) &&
+                  isExternalSameWork?.(item) === true;
                 const added =
                   catalogMatch === undefined
-                    ? isExternalAdded(item)
+                    ? isExternalAdded(item) || sameWork
                     : isCatalogAdded(catalogMatch.id);
                 const busy = busyKey === `rakuten:${item.isbn}`;
                 return (
@@ -441,17 +451,19 @@ export function WorkSearchSheet({
                         aria-hidden="true"
                         className={added ? "size-4 fill-current" : "size-4"}
                       />
-                      {added
-                        ? libraryStrings.search.added
-                        : busy
-                          ? libraryStrings.search.adding
-                          : readingState === "reading"
-                            ? libraryStrings.search.addReading
-                            : readingState === "completed"
-                              ? libraryStrings.search.addCompleted
-                              : catalogMatch === undefined
-                                ? libraryStrings.search.externalMatch
-                                : libraryStrings.search.add}
+                      {sameWork
+                        ? libraryStrings.search.sameWorkAdded
+                        : added
+                          ? libraryStrings.search.added
+                          : busy
+                            ? libraryStrings.search.adding
+                            : readingState === "reading"
+                              ? libraryStrings.search.addReading
+                              : readingState === "completed"
+                                ? libraryStrings.search.addCompleted
+                                : catalogMatch === undefined
+                                  ? libraryStrings.search.externalMatch
+                                  : libraryStrings.search.add}
                     </Button>
                   </li>
                 );

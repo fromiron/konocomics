@@ -42,6 +42,10 @@
   --line-danger: color-mix(in oklab, var(--danger) 56%, var(--line));
   --surface-overlay: color-mix(in oklch, var(--surface-1) 92%, transparent);
   --surface-danger-soft: color-mix(in oklab, var(--danger) 8%, var(--surface-1));
+  --surface-danger-hover: color-mix(in oklab, var(--danger) 16%, var(--surface-1));
+  /* Danger as a label on a tinted danger surface: 4.5:1 or more on both surfaces above
+     (2026-12-10 audit [11]); plain --danger stays for borders, icons and text on the canvas. */
+  --danger-ink: color-mix(in oklab, var(--danger) 78%, white);
   --hero-scrim: color-mix(in oklch, var(--canvas) 72%, transparent);
   --cover-paper: color-mix(in oklch, var(--canvas) 60%, transparent);
   --discovery-paper: oklch(0.979 0.006 250);
@@ -66,7 +70,8 @@
   --medal-bronze-deep: oklch(0.47 0.1 42);
   --medal-bronze-ink: oklch(0.2 0.04 42);
   --book-cover-width: 96px;
-  --discovery-question-size: 18px;
+  /* On the type scale (audit [46]): 16px on phones, 20px from md, like other subheadings. */
+  --discovery-question-size: var(--text-subheading-size);
   --dialog-overlay: color-mix(in oklch, var(--canvas) 72%, transparent);
   --warn: var(--danger);
   --focus-ring: var(--accent-ink);
@@ -209,6 +214,10 @@
     var(--control-min-size) + var(--space-3) * 2 + 1px + var(--layout-safe-area-bottom)
   );
   --layout-taste-action-clearance: calc(160px + var(--layout-safe-area-bottom));
+  /* The /taste reveal bar: a 48px CTA, 10px padding each side and its 1px rule, plus a gap. */
+  --layout-taste-reveal-bar-clearance: calc(
+    var(--space-12) + var(--space-5) + 1px + var(--space-2)
+  );
 }
 
 /* Accent themes (04 §2.1, 2026-11-11 user decision). The ids are `accentThemeIds` in
@@ -275,6 +284,7 @@
   --color-text-muted: var(--text-muted);
   --color-on-accent: var(--on-accent);
   --color-danger: var(--danger);
+  --color-danger-ink: var(--danger-ink);
   --color-paper: var(--paper);
   --color-paper-raised: var(--paper-raised);
   --color-ink: var(--ink);
@@ -292,6 +302,7 @@
   --color-line-danger: var(--line-danger);
   --color-surface-overlay: var(--surface-overlay);
   --color-surface-danger-soft: var(--surface-danger-soft);
+  --color-surface-danger-hover: var(--surface-danger-hover);
   --color-hero-scrim: var(--hero-scrim);
   --color-cover-paper: var(--cover-paper);
   --font-sans:
@@ -313,6 +324,13 @@ html {
   color: var(--ink);
   scroll-padding-bottom: var(--layout-mobile-navigation-clearance);
   text-size-adjust: 100%;
+}
+
+/* While the fixed reveal bar is up, keyboard focus scrolls clear of it (2.4.11, audit [5]). */
+html:has(.taste-reveal-cta) {
+  scroll-padding-bottom: calc(
+    var(--layout-mobile-navigation-clearance) + var(--layout-taste-reveal-bar-clearance)
+  );
 }
 
 body {
@@ -1008,6 +1026,10 @@ h1[tabindex="-1"]:focus {
     scroll-padding-top: calc(var(--desktop-navigation-height) + var(--space-2));
     scroll-padding-bottom: 0;
   }
+
+  html:has(.taste-reveal-cta) {
+    scroll-padding-bottom: var(--layout-taste-reveal-bar-clearance);
+  }
 }
 
 .book-cover {
@@ -1159,7 +1181,7 @@ h1[tabindex="-1"]:focus {
 .same-author-banner__eyebrow {
   color: var(--text-muted);
   font-size: var(--text-caption-size);
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1240,9 +1262,22 @@ h1[tabindex="-1"]:focus {
   display: none;
 }
 
+/* Holds the banner's place while the sales list loads, so the shelves below stay put (audit [7]).
+   A quiet surface with the banner's height; no motion, no text. */
+.popular-work-banner-placeholder {
+  min-height: var(--popular-work-banner-reserve, calc(var(--control-min-size) * 3));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
+}
+
 @media (min-width: 768px) {
-  .popular-work-banner {
+  .popular-work-banner,
+  .popular-work-banner-placeholder {
     min-height: calc(var(--space-8) * 5);
+  }
+  .popular-work-banner-placeholder {
+    margin-bottom: var(--space-4);
   }
 
   .popular-work-banner .book-cover {
@@ -1314,7 +1349,7 @@ h1[tabindex="-1"]:focus {
   background: var(--discovery-button);
   color: var(--discovery-ink);
   font-size: var(--font-size-14);
-  font-weight: 600;
+  font-weight: 700;
 }
 .popular-work-banner__answer svg {
   color: var(--discovery-action);
@@ -1331,7 +1366,7 @@ h1[tabindex="-1"]:focus {
   outline: 2px solid var(--discovery-action);
   outline-offset: 2px;
 }
-.popular-work-banner__title:disabled {
+.popular-work-banner__title[aria-disabled="true"] {
   cursor: wait;
 }
 .work-search-empty:has([data-popular-discovery]) > p {
@@ -1542,8 +1577,8 @@ h1[tabindex="-1"]:focus {
     animation: reduced-fade-in 300ms var(--motion-ease-direct) both !important;
   }
 
-  .landing-logo-reveal[data-reduced-entry] {
-    --reduced-motion-duration: 400ms;
+  .landing-logo-reveal[data-reduced-entry] .landing-logo-reveal__monochrome {
+    animation: reduced-fade-out 400ms var(--motion-ease-direct) both !important;
   }
 }
 
@@ -1783,6 +1818,23 @@ h1[tabindex="-1"]:focus {
   }
 }
 
+/* On a phone the top-three sentence leads, above the wheel, so the first screen names the DNA
+   instead of showing an unlabelled wheel (2026-12-10 audit [22]). Only the picture moves: the
+   sentence is not focusable, so the Tab order through the wheel and the axis list is unchanged. */
+@media (max-width: 767px) {
+  .taste-dna-emblem__summary {
+    display: contents;
+  }
+  .taste-dna-emblem__summary > .taste-dna-statement,
+  .taste-dna-emblem__summary > .taste-dna-basis {
+    order: -1;
+  }
+  .taste-dna-emblem__summary > .taste-dna-basis {
+    margin-top: calc(var(--space-6) * -1 + var(--space-2));
+    margin-bottom: 0;
+  }
+}
+
 @media (max-width: 479px) {
   .taste-dna-emblem {
     padding: var(--space-4);
@@ -2006,6 +2058,16 @@ h1[tabindex="-1"]:focus {
   }
 }
 
+@keyframes reduced-fade-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
 @keyframes reduced-fade-in {
   from {
     opacity: 0;
@@ -2064,6 +2126,21 @@ h1[tabindex="-1"]:focus {
   opacity: 1;
 }
 
+/* Forced colors drop the filled background that marks the current page and the colour of each
+   accent swatch: draw the mark as an outline and keep the swatches' own colours, so both
+   remain visible (2026-12-10 audit [37]). */
+@media (forced-colors: active) {
+  .app-navigation__link--active {
+    outline: 2px solid CanvasText;
+    outline-offset: -4px;
+  }
+  .accent-selector__trigger-swatch,
+  .accent-selector__swatch {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .app-navigation__link:not(.app-navigation__link--active):hover {
     color: var(--text-strong);
@@ -2071,6 +2148,13 @@ h1[tabindex="-1"]:focus {
     text-decoration-thickness: 2px;
     text-underline-offset: 6px;
   }
+}
+
+/* Landing copy breaks at phrase boundaries where the browser can tell them (Chrome), and its
+   short paragraphs avoid a one-word last line (2026-12-10 audit [40]). */
+.landing-page :is(h1, h2, h3, p) {
+  word-break: auto-phrase;
+  text-wrap: pretty;
 }
 
 /* The footer as a colophon (奥付): one heavy paper rule across the content width, the notes
@@ -2288,8 +2372,8 @@ h1[tabindex="-1"]:focus {
    paper and ink; on paper the accent never colours text, so the eyebrow and focus ring are ink. */
 .ob-welcome {
   display: grid;
-  gap: var(--space-4);
-  margin-bottom: var(--space-8);
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
 }
 
 .ob-welcome__narration {
@@ -2346,6 +2430,10 @@ h1[tabindex="-1"]:focus {
 }
 
 @media (min-width: 48rem) {
+  .ob-welcome {
+    gap: var(--space-4);
+    margin-bottom: var(--space-8);
+  }
   .ob-welcome__narration {
     padding: var(--space-4) var(--space-5);
   }
@@ -2542,14 +2630,14 @@ h1[tabindex="-1"]:focus {
   border-radius: var(--radius-cover);
 }
 
-/* Only the sample work the reason names keeps full strength, ringed in the accent. */
+/* Only the sample work the reason names keeps full strength, marked by an accent bar beneath it:
+   a ring would look like the keyboard focus ring (2026-12-10 audit [41]). */
 .hero-stage__anchor[data-muted] {
   opacity: 0.6;
 }
 
 .hero-stage__anchor[data-named] {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  box-shadow: 0 var(--space-1) 0 0 var(--accent);
 }
 
 .hero-stage__scenes {
@@ -2619,6 +2707,15 @@ h1[tabindex="-1"]:focus {
 .hero-stage__meta {
   grid-area: meta;
   margin-top: var(--space-3);
+}
+
+/* Below 360px the scene's text column is too narrow for the reason and the work's name in the
+   viewport-derived height; the stage grows to its content's height instead of letting the name
+   run under the selector (1.4.10, 2026-12-10 audit [12]). */
+@media (max-width: 22.49rem) {
+  .landing-hero {
+    --hero-stage-height: 22rem;
+  }
 }
 
 @media (min-width: 48rem) {

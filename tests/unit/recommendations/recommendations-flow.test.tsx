@@ -561,7 +561,7 @@ describe("RecommendationsFlow", () => {
     );
     rerender(<RecommendationsFlow />);
     const update = await screen.findByRole<HTMLButtonElement>("button", { name: "更新" });
-    await waitFor(() => expect(update.disabled).toBe(false));
+    await waitFor(() => expect(update.getAttribute("aria-disabled")).not.toBe("true"));
     update.focus();
     fireEvent.click(update);
 
@@ -608,14 +608,14 @@ describe("RecommendationsFlow", () => {
     );
     rerender(<RecommendationsFlow />);
     const update = await screen.findByRole<HTMLButtonElement>("button", { name: "更新" });
-    await waitFor(() => expect(update.disabled).toBe(false));
+    await waitFor(() => expect(update.getAttribute("aria-disabled")).not.toBe("true"));
     update.focus();
     fireEvent.click(update);
 
     const updating = await screen.findByRole<HTMLButtonElement>("button", {
       name: "更新しています…",
     });
-    expect(updating.disabled).toBe(true);
+    expect(updating.getAttribute("aria-disabled")).toBe("true");
     expect(updating.getAttribute("aria-busy")).toBe("true");
     const tasteLink = screen.getByRole("link", { name: "Manga DNA" });
     tasteLink.focus();
@@ -707,7 +707,7 @@ describe("RecommendationsFlow", () => {
     expect(article?.getAttribute("tabindex")).toBe("-1");
     expect(article?.hasAttribute("data-expanded")).toBe(false);
     expect(selectButton.getAttribute("href")).toBe(`/works/${selectedWorkId}`);
-    expect(within(firstCard).getByText(/分析の確信度: ふつう/u)).toBeTruthy();
+    expect(within(firstCard).getByText(/分析の確信度：ふつう/u)).toBeTruthy();
     expect(firstCard.querySelector("details")).toBeNull();
     expect(within(firstCard).getAllByRole("button")).toHaveLength(4);
     expect(container.querySelector("[data-personalized-recommendation-detail]")).toBeNull();
@@ -1053,7 +1053,7 @@ describe("RecommendationsFlow", () => {
         const button = within(currentCard!).getByRole("button", {
           name: nextState === "completed" ? "読んだ" : "興味なし",
         });
-        expect(button.hasAttribute("disabled")).toBe(false);
+        expect(button.getAttribute("aria-disabled")).not.toBe("true");
         return button;
       });
       fireEvent.click(retryAction);
@@ -1443,7 +1443,7 @@ describe("RecommendationsFlow", () => {
     const first = container.querySelector<HTMLElement>(featuredItemSelector);
     if (first === null) throw new Error("Expected a featured mood card");
     const firstId = first.getAttribute("data-recommendation-work-id");
-    fireEvent.click(within(first).getByRole("button", { name: /を今日の気分では見送る$/u }));
+    fireEvent.click(within(first).getByRole("button", { name: /^今日はパス：/u }));
     await waitFor(() => {
       expect(featuredIds(container)).not.toContain(firstId);
     });
@@ -1505,7 +1505,7 @@ describe("RecommendationsFlow", () => {
     );
     rerender(<RecommendationsFlow />);
     const update = await screen.findByRole<HTMLButtonElement>("button", { name: "更新" });
-    await waitFor(() => expect(update.disabled).toBe(false));
+    await waitFor(() => expect(update.getAttribute("aria-disabled")).not.toBe("true"));
     fireEvent.click(update);
 
     await waitFor(() => {
@@ -2287,7 +2287,7 @@ describe("RecommendationsFlow", () => {
     const completedButton = within(firstCard).getByRole<HTMLButtonElement>("button", {
       name: "読んだ",
     });
-    await waitFor(() => expect(completedButton.disabled).toBe(true));
+    await waitFor(() => expect(completedButton.getAttribute("aria-disabled")).toBe("true"));
     expect(policyHint.textContent).toBe("並べ直しています…");
     expect(screen.queryByRole("button", { name: /更新/u })).toBeNull();
     expect(container.querySelector("main")?.getAttribute("data-recommendation-input-hash")).toBe(
@@ -2312,13 +2312,13 @@ describe("RecommendationsFlow", () => {
     expect(container.querySelector("main")?.getAttribute("data-recommendation-input-hash")).toBe(
       INPUT_HASH,
     );
-    expect(completedButton.disabled).toBe(true);
+    expect(completedButton.getAttribute("aria-disabled")).toBe("true");
 
     await act(async () => {
       policyCalculation.resolve(makePlan());
       await policyCalculation.promise;
     });
-    await waitFor(() => expect(completedButton.disabled).toBe(false));
+    await waitFor(() => expect(completedButton.getAttribute("aria-disabled")).not.toBe("true"));
     expect(container.querySelector("main")?.getAttribute("data-recommendation-input-hash")).toBe(
       "01".repeat(32),
     );

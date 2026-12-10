@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { AnimatePresence, domMax, LazyMotion, m, useReducedMotion } from "motion/react";
 import { ChevronUpIcon, PlusIcon, XIcon } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
@@ -117,7 +118,7 @@ type SelectedTrayProps = Readonly<{
   continueLabel: string;
   remainingLabel?: string;
   countLabel?: string;
-  coverUrls?: ReadonlyMap<string, string | null>;
+  coverUrls?: ReadonlyMap<string, CoverSource>;
   onCoverVisible?: (workId: string) => void;
   onRemove: (workId: string) => void;
   onContinue: () => void;
@@ -202,7 +203,7 @@ export function SelectedTray({
           "selected-tray",
           ONBOARDING_PANEL_CLASS,
           limitActive &&
-            "border-2 border-warn motion-reduce:animate-none motion-reduce:transform-none",
+            "border-2 border-warn md:border-2 motion-reduce:animate-none motion-reduce:transform-none",
           limitActive &&
             (shakeKey % 2 === 0
               ? "selected-tray--limit-0 motion-safe:animate-[selected-tray-limit-0_240ms_linear]"
@@ -250,6 +251,45 @@ export function SelectedTray({
             clarity={clarity}
           />
         )}
+        {/* The way forward comes before the picked covers, so Tab reaches it without passing
+            each cover (2026-12-10 audit [23]); on a phone the grid places it as before. */}
+        <div className="col-span-full grid content-center gap-[var(--space-content-tight)] max-md:contents">
+          {remainingLabel ? (
+            <p
+              className="text-center text-[length:var(--text-caption-size)] text-text-muted max-md:col-start-1 max-md:row-start-1 max-md:self-start max-md:pt-[var(--space-4)] max-md:pe-[var(--space-6)] max-md:text-start max-md:leading-[var(--space-4)]"
+              id={remainingId}
+            >
+              {remainingLabel}
+            </p>
+          ) : null}
+          <Button
+            aria-describedby={remainingLabel ? remainingId : undefined}
+            className="selected-tray__continue min-w-32 max-md:col-start-2 max-md:row-start-1 max-md:self-center md:w-full md:min-w-0"
+            disabled={disabled || selections.length === 0}
+            onClick={onContinue}
+            type="button"
+          >
+            {continueLabel}
+          </Button>
+          {continueHint === undefined ? null : (
+            <p className="selected-tray__continue-hint hidden text-center text-[length:var(--text-caption-size)] text-text-muted md:block">
+              {continueHint}
+            </p>
+          )}
+          {onClear === undefined || clearLabel === undefined || selections.length === 0 ? null : (
+            <button
+              className="selected-tray__clear hidden min-h-[var(--control-min-size)] justify-self-center bg-transparent px-[var(--space-2)] text-[length:var(--text-caption-size)] text-text-muted underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 md:block [@media(hover:hover)_and_(pointer:fine)]:hover:text-warn"
+              disabled={disabled}
+              onClick={() => {
+                pendingFocus.current = "tray";
+                onClear();
+              }}
+              type="button"
+            >
+              {clearLabel}
+            </button>
+          )}
+        </div>
         {guide === undefined || selections.length > 0 ? null : (
           <div className="selected-tray__guide col-span-full hidden border-t border-line pt-[var(--space-4)] text-[length:var(--text-caption-size)] leading-[1.8] text-text-muted md:block">
             <strong className="text-text-strong">{guide.title}</strong>
@@ -333,43 +373,6 @@ export function SelectedTray({
               <PlusIcon />
             </span>
           ) : null}
-        </div>
-        <div className="grid content-center gap-[var(--space-content-tight)] max-md:contents">
-          {remainingLabel ? (
-            <p
-              className="text-center text-[length:var(--text-caption-size)] text-text-muted max-md:col-start-1 max-md:row-start-1 max-md:self-start max-md:pt-[var(--space-4)] max-md:pe-[var(--space-6)] max-md:text-start max-md:leading-[var(--space-4)]"
-              id={remainingId}
-            >
-              {remainingLabel}
-            </p>
-          ) : null}
-          <Button
-            aria-describedby={remainingLabel ? remainingId : undefined}
-            className="selected-tray__continue min-w-32 max-md:col-start-2 max-md:row-start-1 max-md:self-center md:w-full md:min-w-0"
-            disabled={disabled || selections.length === 0}
-            onClick={onContinue}
-            type="button"
-          >
-            {continueLabel}
-          </Button>
-          {continueHint === undefined ? null : (
-            <p className="selected-tray__continue-hint hidden text-center text-[length:var(--text-caption-size)] text-text-muted md:block">
-              {continueHint}
-            </p>
-          )}
-          {onClear === undefined || clearLabel === undefined || selections.length === 0 ? null : (
-            <button
-              className="selected-tray__clear hidden min-h-[var(--control-min-size)] justify-self-center bg-transparent px-[var(--space-2)] text-[length:var(--text-caption-size)] text-text-muted underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50 md:block [@media(hover:hover)_and_(pointer:fine)]:hover:text-warn"
-              disabled={disabled}
-              onClick={() => {
-                pendingFocus.current = "tray";
-                onClear();
-              }}
-              type="button"
-            >
-              {clearLabel}
-            </button>
-          )}
         </div>
       </aside>
     </LazyMotion>

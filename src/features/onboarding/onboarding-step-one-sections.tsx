@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import {
   BookmarkIcon,
@@ -141,7 +142,8 @@ export function OnboardingSteps({ current }: Readonly<{ current: number }>) {
  */
 export function OnboardingWelcome({
   headingRef,
-}: Readonly<{ headingRef: Ref<HTMLHeadingElement> }>) {
+  profileRequired = false,
+}: Readonly<{ headingRef: Ref<HTMLHeadingElement>; profileRequired?: boolean }>) {
   const copy = onboardingStrings.welcome;
 
   return (
@@ -157,6 +159,9 @@ export function OnboardingWelcome({
           {copy.title}
         </h1>
         <p className="ob-welcome__description">{copy.description}</p>
+        {profileRequired ? (
+          <p className="ob-welcome__description font-bold">{copy.profileRequired}</p>
+        ) : null}
       </header>
       <OnboardingSteps current={0} />
     </section>
@@ -237,7 +242,7 @@ export function OnboardingGenreChips({ genre, onChange }: OnboardingGenreChipsPr
 type OnboardingCollectionPanelProps = Readonly<{
   panelWorks: readonly Work[];
   previewLimit: number;
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible: (workId: string) => void;
   selectionsByWorkId: ReadonlyMap<string, PositiveOnboardingEntry>;
   labels: Parameters<typeof AnchorCoverCard>[0]["labels"];
@@ -320,7 +325,7 @@ type OnboardingCollectionGridProps = Readonly<{
   activeId?: OnboardingCollectionId;
   previewWorks: ReadonlyMap<OnboardingCollectionId, readonly Work[]>;
   panelWorks: readonly Work[];
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible: (workId: string) => void;
   onSelect?: (id: OnboardingCollectionId | undefined) => void;
   selectionsByWorkId: ReadonlyMap<string, PositiveOnboardingEntry>;

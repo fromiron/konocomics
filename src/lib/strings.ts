@@ -278,6 +278,8 @@ export const routeBoundaryStrings = {
 
 export const designSystemStrings = {
   close: "閉じる",
+  /** The keyboard shortcut shown beside a snackbar action such as 「元に戻す」. */
+  snackbarShortcut: (mac: boolean) => (mac ? "⌘Z" : "Ctrl+Z"),
 } as const;
 
 export const mediaStrings = {
@@ -316,7 +318,9 @@ export const siteFooterStrings = {
     understand: "好みを知る",
     manage: "記録とデータ",
   },
-  localFirst: "登録なし。好みと読書記録は、このブラウザの中だけに保存されます。",
+  // Same exception as the settings page: a DNA link the reader makes carries a summary (audit [38]).
+  localFirst:
+    "登録なし。好みと読書記録は、このブラウザの中だけに保存されます。ご自身で作成する DNA 共有リンクには公開用の要約が含まれます。",
   about: "このサイトについて",
   copyright: "© 2026 Konocomics",
 } as const;
@@ -379,6 +383,7 @@ export const aboutStrings = {
 
 export const landingStrings = {
   metadataTitle: "konocomics | 好みから見つける、次のマンガ。",
+  dataDeleted: "このブラウザのデータをすべて削除しました。",
   tagline: "好みから見つける、次のマンガ。",
   /** Line-break units of the tagline; it never wraps inside a phrase. */
   taglinePhrases: ["好みから見つける、", "次のマンガ。"],
@@ -421,7 +426,15 @@ export const landingStrings = {
   closing: {
     // A no-break space keeps the product name on one line.
     title: "あなたの Manga\u00a0DNA を見てみよう",
-    description: "好きなマンガを5作品選ぶだけ。登録はいりません。",
+    // Says what the button does for this visitor (audit [40]); pending keeps the first visit's
+    // words while the visitor's state loads.
+    descriptionByVisitor: {
+      pending: "好きなマンガを5作品選ぶだけ。登録はいりません。",
+      new: "好きなマンガを5作品選ぶだけ。登録はいりません。",
+      resume: "選びかけの作品から続けられます。登録はいりません。",
+      profile: "作品を追加すると、DNA とおすすめが更新されます。",
+      recovery: "好きな作品を追加すると、おすすめを出せます。",
+    },
   },
   footer: {
     credit: "Supported by Rakuten Developers",
@@ -454,8 +467,9 @@ export const navigationStrings = {
     workDetail: "作品詳細",
     sharedDna: "共有された Manga DNA",
     about: "このサイトについて",
+    notFound: "ページが見つかりません",
   },
-  routeAnnouncement: (pageLabel: string) => `${pageLabel}ページに移動しました。`,
+  routeAnnouncement: (pageLabel: string) => `「${pageLabel}」を表示しました。`,
 } as const;
 
 export const accentStrings = {
@@ -483,6 +497,9 @@ export const coverStrings = {
     creators.length > 0 ? `作者 ${creators.join("・")}` : "作者不明",
   placeholderLabel: (title: string, creatorLine: string) =>
     `${title}の表紙画像はありません。${creatorLine}`,
+  failedLabel: (title: string, creatorLine: string) =>
+    `${title}の表紙を読み込めませんでした。${creatorLine}`,
+  loadingLabel: (title: string) => `${title}の表紙を読み込んでいます`,
 } as const;
 
 export const onboardingStrings = {
@@ -494,10 +511,17 @@ export const onboardingStrings = {
   completeError: "好みを保存できませんでした。入力内容を確認して、もう一度お試しください。",
   workConflict: (title: string) =>
     `「${title}」は別の画面ですでに追加されています。最新の内容を読み込みました。選び直してください。`,
-  searchResults: (query: string, count: number) =>
+  searchResults: (query: string, count: number, excludedCount = 0, limited = false) =>
     count === 0
-      ? `「${query}」の検索結果はありません。`
-      : `「${query}」の検索結果は ${String(count)} 作品です。`,
+      ? excludedCount > 0
+        ? `「${query}」で見つかった作品は、ここでは選べません。理由を表示しています。`
+        : `「${query}」の検索結果はありません。`
+      : limited
+        ? `「${query}」の検索結果のうち、上位 ${String(count)} 作品を表示しています。`
+        : `「${query}」の検索結果は ${String(count)} 作品です。`,
+  /** Shown under the results when the search reached its limit (audit [49]). */
+  searchLimited: (count: number) =>
+    `上位 ${String(count)} 作品を表示しています。作者名などを足すと絞り込めます。`,
   excludedMatches: {
     heading: "ここでは選べない作品",
     title: (title: string) => `『${title}』`,
@@ -506,11 +530,16 @@ export const onboardingStrings = {
       notAnalyzable: "好みの分析にはまだ対応していません。ライブラリには記録できます。",
     },
     openLibrary: "ライブラリで開く",
+    /** Each link names its work, since several can sit in one list (audit [49]). */
+    openLibraryNamed: (title: string) => `『${title}』をライブラリで開く`,
   },
   welcome: {
     eyebrow: "はじめに",
-    title: "あなたの Manga DNA を作りましょう",
+    // The no-break space keeps 「Manga DNA」 on one line (audit [25]).
+    title: "あなたの Manga\u00a0DNA を作りましょう",
     description: "好きなマンガを選ぶだけ。登録なし、データはこのブラウザの中だけに保存されます。",
+    // Shown when 「おすすめ」 or 「DNA」 sent a first-time visitor here (audit [42]).
+    profileRequired: "おすすめと DNA は、好きな作品を選んだあとに見られます。",
     stepsLabel: "Manga DNA ができるまで",
     currentStep: "いまここ",
     doneStep: "完了",
@@ -540,6 +569,7 @@ export const onboardingStrings = {
     reading: "読んでいる",
     completed: "読んだ",
     required: "選んだ作品の読書状態を確認してください。",
+    unconfirmed: "未確認",
   },
   recovery: {
     summary: (total: number, positive: number, remaining: number) =>
@@ -603,7 +633,8 @@ export const onboardingStrings = {
     emptySelected: "まだ選ばれていません",
     select: "好きに追加",
     remove: "選択を解除",
-    selectedAnnouncement: (title: string) => `「${title}」は選択済みです。`,
+    // Said as the action just done, mirroring 「…の選択を解除しました。」 (audit [51]).
+    selectedAnnouncement: (title: string) => `「${title}」を好きに追加しました。`,
     removedAnnouncement: (title: string) => `「${title}」の選択を解除しました。`,
     selected: "好き",
     favorite: "大好き",
@@ -711,6 +742,7 @@ export const onboardingStrings = {
     noReason: "理由なし = 弱くだけ反映されます",
     externalHelper: "この理由はおすすめの計算には使いません。",
     remove: "この作品を外す",
+    removedAnnouncement: (title: string) => `「${title}」を合わなかった作品から外しました。`,
     skip: "選んだ作品を使わずに進む",
     finish: "好みを見る",
     finishHint: "合わなかった作品がなくても、このまま進めます",
@@ -719,6 +751,9 @@ export const onboardingStrings = {
       title: "合わなかった作品",
       empty: "なくても大丈夫です。そのまま「好みを見る」で Manga DNA を作れます。",
       effectsTitle: "選ぶとどうなる？",
+      /** The effects in one line, for the phone layout whose bottom panel has no room. */
+      effectsSummary:
+        "選んだ作品はおすすめに表示されず、理由を選ぶと似た条件の作品も出にくくなります。",
       effects: [
         "選んだ作品はおすすめに表示されません",
         "理由を選ぶと、似た条件の作品がおすすめに出にくくなります",
@@ -806,6 +841,8 @@ export const tasteStrings = {
     description:
       "いまの Manga DNA とおすすめ作品を1つのページにまとめます。リンクを送ると、相手もそのページを見られます。",
     previewHeading: "共有ページに載る内容",
+    /** While the recommendations the page carries are still being prepared (audit [54]). */
+    preparing: "共有ページに載せるおすすめを準備しています…",
     previewBasis: (count: number) => `${String(count)}作品から分析`,
     previewRecommendations: (titles: readonly string[]) =>
       `おすすめ: ${titles.map((title) => `『${title}』`).join("")}`,
@@ -821,10 +858,11 @@ export const tasteStrings = {
     deliveryHelp:
       "画像ファイルの保存・共有には対応していません。LINE・Xのプレビューに個別のDNAが出るとは限りません。紹介文とリンクを送ると、相手はページを開いて確認できます。",
     openPage: "ページを開いて確認",
-    openPageNewTab: "共有ページを開いて確認(新しいタブ)",
+    openPageNewTab: "共有ページを開いて確認（新しいタブ）",
     linkLabel: "DNAページのリンク",
+    // Same promise as the shared page's footnote: a snapshot, carried only in the URL (03 §4).
     privacy:
-      "リンクには DNA の要約・軸・分析作品数・おすすめ作品・公開する作品名が含まれます。作品名を外しても要約や分析作品数は残ります。開くと URL の内容がホスティングサーバーに送られ、リンクを受け取った人も見られます。",
+      "リンクは作成時点のスナップショットで、あとから更新されません。DNA の要約・軸・分析作品数・おすすめ作品・公開する作品名が含まれ、作品名を外しても要約や分析作品数は残ります。開くと URL の内容がホスティングサーバーに送られますが、サーバーには保存されません。リンクを受け取った人も見られます。",
     empty: "共有できる好みの軸がまだありません。好きな作品を追加すると、Manga DNA が見つかります。",
     addWorks: "好きな作品を追加",
     shareText:
@@ -983,6 +1021,7 @@ export const dnaSharePageStrings = {
     "共有されたDNAは作成時点のスナップショットです。",
   ],
   invalid: {
+    metadataTitle: "このリンクは開けません | konocomics",
     title: "このリンクは開けません",
     description:
       "リンクが途中で切れているか、形式が正しくありません。共有した人にもう一度リンクを送ってもらってください。",
@@ -1024,10 +1063,12 @@ export const recommendationStrings = {
     heading: "絞り込み",
     genre: "ジャンル",
     allGenres: "すべて",
+    // Names only the shelves on the screen (audit [56]): the top picks, the 「…が好きなら」 and
+    // 「…で選ぶ」 shelves, and 隠れた候補.
     rankingScope:
-      "ジャンルは代表・テーマ別・隠れた候補の棚を絞り込みます。11〜20位は全ジャンルの順位です。気分はすべての棚に適用されます。",
+      "ジャンルは、あなたのために選んだ作品・「…が好きなら」「…で選ぶ」の棚・隠れた候補を絞り込みます。11〜20位は全ジャンルの順位です。気分はすべての棚に適用されます。",
     featuredEmpty:
-      "代表のおすすめには該当作品がありません。下の棚でこのジャンルの候補をご覧ください。",
+      "あなたのために選んだ作品には該当がありません。下の棚でこのジャンルの候補をご覧ください。",
     sort: "並び順",
     recommended: "おすすめ順",
     empty: "この条件で表示できる作品はありません。ジャンルを変えてお試しください。",
@@ -1083,7 +1124,8 @@ export const recommendationStrings = {
     },
     dismissedCount: (count: number) => `今日は見送った ${String(count)}作品を除いています。`,
     dismiss: "今日はパス",
-    dismissLabel: (title: string) => `「${title}」を今日の気分では見送る`,
+    // Starts with the visible 「今日はパス」, so voice control can say it (2.5.3, audit [13]).
+    dismissLabel: (title: string) => `今日はパス：「${title}」`,
     dismissed: (title: string) => `「${title}」を今日の気分では見送りました。`,
     rankingDescription: "今日の気分に合う作品の11〜20位です。",
     unchanged: "もとの上位作品もこの条件を満たしています。気分は並べ替えではなく絞り込みです。",
@@ -1266,6 +1308,8 @@ export const workDetailStrings = {
     confidence: "分析の確信度",
     noProfile: "好きな作品を5つ選ぶと、この作品があなたに合うかを理由といっしょに表示します。",
     noProfileAction: "好きなマンガを選ぶ",
+    recordedDisliked:
+      "「いまいち」と記録した作品なので、合いそうな理由は表示しません。この作品はおすすめにも出ません。",
   },
   related: {
     heading: (title: string) => `『${title}』が好きなら`,
@@ -1277,6 +1321,7 @@ export const workDetailStrings = {
   contrast: {
     heading: "違う味わいの作品",
     description: "確認できた傾向から、この作品との違いを紹介します。",
+    loadError: "「違う味わいの作品」を読み込めませんでした。",
     differences: {
       pacing: { lower: "テンポ：ゆっくり", higher: "テンポ：速め" },
       comedy: { lower: "ギャグ：控えめ", higher: "ギャグ：多め" },
@@ -1284,7 +1329,6 @@ export const workDetailStrings = {
       mentalStress: { lower: "心理的圧迫：弱め", higher: "心理的圧迫：強め" },
       romance: { lower: "恋愛要素：控えめ", higher: "恋愛要素：強め" },
     },
-    view: "作品を見る",
   },
   sameMood: {
     heading: "同じ雰囲気の作品",
@@ -1298,7 +1342,7 @@ export const workDetailStrings = {
     reviews: (average: number, count: number) =>
       `楽天レビュー ${average.toFixed(1)} · ${String(count)}件`,
     view: "作品を見る",
-    open: (title: string) => `「${title}」の作品詳細を見る`,
+    open: (title: string) => `作品を見る：「${title}」`,
   },
   synopsis: {
     heading: "あらすじ",
@@ -1382,7 +1426,8 @@ export const workDetailStrings = {
     plannedSaved: "読みたいに追加しました。",
     plannedRemoved: "読みたいから外しました。",
     plannedAlreadyAbsent: "すでに読みたいから外れています。",
-    recordCleared: (label: string) => `「${label}」を解除しました。`,
+    // Echoes the button 「この作品の登録を取り消す」 (audit [59]).
+    recordCleared: (label: string) => `この作品の登録（「${label}」）を取り消しました。`,
     recordAlreadyCleared: "この作品の記録はすでにありません。",
     recordRestored: "記録を元に戻しました。",
     undo: "元に戻す",
@@ -1396,8 +1441,9 @@ export const workDetailStrings = {
     unavailable: "価格と在庫を現在表示できません。",
     view: "楽天ブックスで見る",
     search: "楽天ブックスで検索",
-    openNewTab: "楽天ブックスを開く(新しいタブ)",
-    searchNewTab: "楽天ブックスで検索する(新しいタブ)",
+    // Each name begins with the link's visible words, so voice control can say them (2.5.3).
+    openNewTab: "楽天ブックスで見る（新しいタブ）",
+    searchNewTab: "楽天ブックスで検索（新しいタブ）",
     retry: "もう一度確認",
     affiliate: "このリンクはアフィリエイトリンクです。",
     credit: "Supported by Rakuten Developers",
@@ -1464,6 +1510,8 @@ export const settingsStrings = {
         ? "現在、おすすめへの反映はすべて自動です。"
         : `${String(count)} 項目を手動調整しています。`,
     action: "おすすめを調整",
+    notCreated: "Manga DNA はまだありません。好きな作品を選ぶと作られます。",
+    createAction: "Manga DNAを作る",
   },
   storageStatus: {
     title: "保存の状態",
@@ -1471,7 +1519,8 @@ export const settingsStrings = {
       external === 0
         ? `作品の記録 ${String(count)}件`
         : `作品の記録 ${String(count)}件（カタログ外 ${String(external)}件）`,
-    usage: (megabytes: string) => `使用容量 約${megabytes} MB`,
+    usage: (megabytes: string | null) =>
+      megabytes === null ? "使用容量 0.1 MB未満" : `使用容量 約${megabytes} MB`,
     usageHelp:
       "このサイトのブラウザ推定使用量です。キャッシュなどを含むため、読書記録のバックアップファイルの容量とは異なります。",
     limits:
@@ -1521,14 +1570,16 @@ export const settingsStrings = {
         exportedAtLabel: "エクスポート日時",
         workCountLabel: "作品数",
         workCount: (count: number) => `${String(count)} 作品`,
-        catalogMismatch: (saved: string, current: string) =>
-          `カタログのバージョンが異なります（ファイル: ${saved} / 現在: ${current}）。作品データは復元され、好みは現在のカタログで再計算されます。`,
+        // No internal catalog hashes on screen (audit [59]): the reader acts on the outcome alone.
+        catalogMismatch:
+          "カタログのバージョンが異なります。作品データは復元され、好みは現在のカタログで再計算されます。",
       },
       confirm: {
         title: "現在のデータを置き換えますか？",
         description:
           "このブラウザにある現在のデータはすべて、確認したファイルの内容に置き換わります。途中まで適用されることはありません。",
-        action: "置き換える",
+        // Restates the scope on the button itself (audit [59]).
+        action: "現在のデータをすべて置き換える",
         replacing: "置き換えています…",
       },
       success: "データを復元しました。おすすめは次に開いたときに再計算されます。",
@@ -1551,28 +1602,41 @@ export const settingsStrings = {
         deleting: "削除しています…",
       },
     },
+    // Every rejection ends by saying nothing was changed (audit [32]). A location names the part
+    // of the file and, in a list, the item counted from 1, instead of the validator's own text.
     errors: {
-      invalidJson: "JSONを読み取れませんでした。ファイルの内容を確認してください。",
-      invalidFormat: (details: string | null) =>
-        details === null
-          ? "ファイル形式が正しくありません。必要なデータが不足しているか、値が壊れています。"
-          : `ファイル形式が正しくありません（詳細: ${details}）。`,
+      invalidJson:
+        "JSONを読み取れませんでした。ファイルの内容を確認してください。現在のデータは変更していません。",
+      invalidFormat: (location: string | null) =>
+        location === null
+          ? "ファイル形式が正しくありません。必要なデータが不足しているか、値が壊れています。現在のデータは変更していません。"
+          : `ファイル形式が正しくありません（問題のある場所：${location}）。現在のデータは変更していません。`,
       unsupportedVersion: (version: number | null) =>
         version === null
-          ? "対応していないバージョンです。アプリを更新してから、もう一度お試しください。"
-          : `バージョンが新しすぎます(v${String(version)})。アプリを更新してください。`,
+          ? "対応していないバージョンです。アプリを更新してから、もう一度お試しください。現在のデータは変更していません。"
+          : `バージョンが新しすぎます(v${String(version)})。アプリを更新してください。現在のデータは変更していません。`,
       unsupportedExternalIdentity: (version: number | null) =>
         version === null
-          ? "カタログ外作品の識別形式に対応していません。アプリを更新してください。"
-          : `カタログ外作品の識別形式(v${String(version)})に対応していません。アプリを更新してください。`,
-      externalIdentity: (details: string | null) =>
-        details === null
+          ? "カタログ外作品の識別形式に対応していません。アプリを更新してください。現在のデータは変更していません。"
+          : `カタログ外作品の識別形式(v${String(version)})に対応していません。アプリを更新してください。現在のデータは変更していません。`,
+      externalIdentity: (location: string | null) =>
+        location === null
           ? "カタログ外作品の識別情報が壊れています。現在のデータは変更していません。"
-          : `カタログ外作品の識別情報が壊れています（${details}）。現在のデータは変更していません。`,
-      incompatibleProfile: (details: string | null) =>
-        details === null
-          ? "好みの登録状態を復元できません。ファイルの内容を確認してください。"
-          : `好みの登録状態を復元できません（詳細: ${details}）。`,
+          : `カタログ外作品の識別情報が壊れています（問題のある場所：${location}）。現在のデータは変更していません。`,
+      incompatibleProfile:
+        "好みの登録状態を復元できません。ファイルの内容を確認してください。現在のデータは変更していません。",
+      location: {
+        sections: {
+          file: "ファイルの基本情報",
+          userWorks: "読書記録",
+          externalWorks: "カタログ外作品",
+          profile: "好みの設定",
+          onboardingDraft: "登録途中のデータ",
+        },
+        item: (section: string, position: number) => `${section}の${String(position)}件目`,
+        more: (count: number) => `ほか${String(count)}か所`,
+        separator: "、",
+      },
       indeterminate:
         "処理結果を確認できませんでした。画面を再読み込みして、保存内容を確認してください。",
       unknown: "処理を完了できませんでした。現在のデータは変更していません。",
@@ -1623,7 +1687,8 @@ export const libraryStrings = {
   toolbar: {
     searchLabel: "ライブラリ内を検索",
     searchPlaceholder: "ライブラリ内の作品・作者を検索",
-    favoriteOnly: "お気に入りのみ",
+    // The reaction the record editor offers, so the filter names what the reader picked (audit [36]).
+    favoriteOnly: "最高のみ",
     resultCount: (count: number) => `${String(count)}作品を表示`,
     sortLabel: "並び順",
     sortUpdated: "最近更新",
@@ -1657,7 +1722,7 @@ export const libraryStrings = {
   basis: (total: number, favorites: number) =>
     favorites === 0
       ? `${String(total)}作品を記録`
-      : `${String(total)}作品を記録 · お気に入り ${String(favorites)}`,
+      : `${String(total)}作品を記録 · 最高 ${String(favorites)}作品`,
   progressAgainstKnownVolumes: (volume: number, total: number, percentage: number) =>
     `確認できている${String(total)}巻のうち${String(volume)}巻（${String(percentage)}%）`,
   progress: (volume: number | undefined, chapter: number | undefined) =>
@@ -1670,9 +1735,12 @@ export const libraryStrings = {
   openRecord: (title: string) => `「${title}」の記録を編集`,
   filteredEmpty: {
     search: (query: string) => `「${query}」に一致する作品は見つかりませんでした。`,
-    favorite: "お気に入りの作品はありません。",
+    favorite: "感想が「最高」の作品はありません。",
+    // A state and 「最高のみ」 together: say both, and offer to drop only 「最高のみ」 (audit [33]).
+    favoriteInState: (state: string) => `「${state}」のうち、感想が「最高」の作品はありません。`,
     conditions: (state: string, favoriteOnly: boolean) =>
-      `絞り込み：${state}${favoriteOnly ? "・お気に入りのみ" : ""}`,
+      `絞り込み：${state}${favoriteOnly ? "・最高のみ" : ""}`,
+    clearFavoriteOnly: "「最高のみ」を解除",
     clearSearch: "検索をクリア",
     clearFilters: "絞り込みを解除",
     showAll: "すべての作品を見る",
@@ -1722,14 +1790,17 @@ export const libraryStrings = {
     reactionPrompt: "感想を記録しない",
     reactionHelp:
       "「普通」は中立の感想です。「感想を記録しない」は未評価です。興味なしへの変更だけでは感想は変わりません。",
-    unchanged: "変更はありません。",
+    unsaved: "保存していない変更があります。",
     conflict: "ほかの画面で記録が更新されました。最新の内容を確認して、もう一度変更してください。",
     progress: "進み具合",
     progressOptional: "進み具合（任意）",
+    progressInvalid: "0以上の整数で入力してください。",
     volume: "巻",
     chapter: "話",
-    reasonDisliked: "合わなかった理由",
+    // Named after the reaction it explains, 「いまいち」 (audit [36]).
+    reasonDisliked: "いまいちだった理由",
     reasonDropped: "途中でやめた理由",
+    reasonBoth: "いまいちだった理由・途中でやめた理由",
     reasonOptional: "当てはまるものだけ選んでください。",
     externalReason: "この理由はおすすめの計算には使いません。",
     save: "変更を保存",
@@ -1771,6 +1842,7 @@ export const libraryStrings = {
     rakutenRetry: "楽天ブックスを再試行",
     providerOffline: "オフラインです。カタログ内の作品を追加できます。接続後に再試行してください。",
     added: "追加済み",
+    sameWorkAdded: "同じ作品を登録済み",
     adding: "追加しています…",
     addedAnnouncement: (title: string, state: "planned" | "reading" | "completed" = "planned") =>
       `「${title}」を${state === "completed" ? "読んだ" : state === "reading" ? "読んでいる" : "読みたい"}に追加しました。`,
@@ -1793,7 +1865,8 @@ export const libraryStrings = {
 } as const;
 
 export const popularWorkStrings = {
-  source: "読書記録を増やす質問 · 楽天ブックスの売上順",
+  // The source wording 03 §5 fixes (audit [56]).
+  source: "読書記録を増やす質問 · 楽天ブックスで売れている作品",
   question: "は読んだことがありますか？",
   title: (title: string) => `『${title}』`,
   read: "読んだことがある",
@@ -1802,7 +1875,7 @@ export const popularWorkStrings = {
   back: "作品の案内に戻る",
   preview: (title: string) => `「${title}」の作品紹介`,
   record: (title: string) => `「${title}」の読書記録`,
-  independent: "好みとは別に、楽天ブックスの売上順から紹介しています。",
+  independent: "好みとは別に、楽天ブックスで売れている作品から紹介しています。",
   recordPrompt: "読書状態と感想を確認して保存してください。",
   listing: (title: string) => `表示している本：${title}`,
   rakuten: "楽天ブックスで見る",
@@ -1821,6 +1894,8 @@ export const externalDetailStrings = {
     conflict:
       "他の画面で記録が更新されています。最新の内容を確認してから、もう一度お試しください。",
     error: "削除を確認できませんでした。時間をおいてもう一度お試しください。",
+    /** Said on the library after the page that removed the work closes (audit [58]). */
+    done: (title: string) => `「${title}」をライブラリから削除しました。`,
   },
   metadataTitle: "カタログ外作品 | konocomics",
   loading: "カタログ外作品を読み込んでいます…",

@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 
@@ -12,7 +13,7 @@ import { SectionHeading } from "@/components/layout/section-heading";
 
 type SameAuthorSectionProps = Readonly<{
   section: NonNullable<WorkDetailAsset["sameAuthor"]>;
-  coverUrlOf(workId: string): string | null | undefined;
+  coverUrlOf(workId: string): CoverSource | undefined;
   /** Grounded one-line context for the featured work (reviews, or status and volumes). */
   featuredMeta: string;
   onCoverVisible(workId: string): void;

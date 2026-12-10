@@ -40,6 +40,25 @@ function stripVolumeAndEditionTokensWithPattern(value: string, editionPattern: R
   return normalized;
 }
 
+/**
+ * A listing title without the volume marker a single-volume listing ends with (「（180）」,
+ * 「第3巻」, 「 12」), for showing a work rather than one volume. Bare digits joined to the
+ * title (「サイボーグ009」) stay: they may be part of the name.
+ */
+const DISPLAY_VOLUME_SUFFIX_PATTERNS = [
+  /\s*\d{1,3}\s*[-~〜–—]\s*\d{1,3}\s*巻?\s*$/u,
+  /\s*第?\s*\d{1,3}\s*巻\s*$/u,
+  /\s*[([（【]\s*\d{1,3}\s*[)\]）】]\s*$/u,
+  /\s+\d{1,3}\s*$/u,
+] as const;
+
+export function stripDisplayVolumeSuffix(value: string) {
+  let stripped = value.trim();
+  for (const pattern of DISPLAY_VOLUME_SUFFIX_PATTERNS) stripped = stripped.replace(pattern, "");
+  stripped = stripped.trim();
+  return stripped.length === 0 ? value.trim() : stripped;
+}
+
 export function stripVolumeAndEditionTokens(value: string) {
   return stripVolumeAndEditionTokensWithPattern(value, EDITION_TOKEN_PATTERN);
 }

@@ -6,13 +6,15 @@ import { coverStrings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
 import { CoverShimmer } from "./CoverShimmer";
+import { coverLookupOf, coverUrlOf, type CoverSource } from "./cover-source";
 
 export type CoverImageSize = 200 | 400 | 600;
 
 export type CoverImageProps = Readonly<{
   title: string;
   creators: readonly string[];
-  coverUrl?: string | null;
+  /** A URL, `null`/absent for no cover, or a provider lookup still running or failed. */
+  coverUrl?: CoverSource;
   requestedSize?: CoverImageSize;
   /** The LCP-grade cover: eager and high fetch priority. */
   priority?: boolean;
@@ -34,8 +36,17 @@ type FailureState = Readonly<{
 
 const COVER_FRAME_ASPECT_RATIO = 30 / 43;
 
+/** Only Rakuten's thumbnail server understands `_ex`; a publisher's image keeps its own URL. */
+function acceptsSizeParameter(source: string) {
+  try {
+    return new URL(source).hostname === "thumbnail.image.rakuten.co.jp";
+  } catch {
+    return false;
+  }
+}
+
 export function coverSourceForSize(source: string, size: CoverImageSize) {
-  if (/^(?:blob|data):/iu.test(source)) {
+  if (!acceptsSizeParameter(source)) {
     return source;
   }
 
@@ -104,7 +115,8 @@ export function CoverImage({
   onVisible,
   onSettled,
 }: CoverImageProps) {
-  const normalizedCoverUrl = coverUrl?.trim() ?? "";
+  const lookup = coverLookupOf(coverUrl);
+  const normalizedCoverUrl = coverUrlOf(coverUrl)?.trim() ?? "";
   const requestedSource = normalizedCoverUrl
     ? coverSourceForSize(normalizedCoverUrl, requestedSize)
     : "";
@@ -124,10 +136,10 @@ export function CoverImage({
   }, []);
   const failureStage = failure?.primarySource === requestedSource ? failure.stage : null;
   const requestedAndFallbackMatch = requestedSource === fallbackSource;
-  const showPlaceholder =
-    !requestedSource ||
-    failureStage === "fallback" ||
-    (failureStage === "requested" && requestedAndFallbackMatch);
+  const imageFailed =
+    failureStage === "fallback" || (failureStage === "requested" && requestedAndFallbackMatch);
+  const lookupPending = lookup === "pending";
+  const showPlaceholder = !lookupPending && (!requestedSource || imageFailed);
   const currentSource = failureStage === "requested" ? fallbackSource : requestedSource;
   const loaded = loadedSource === currentSource;
   const activeSourceAspectRatio =
@@ -142,6 +154,11 @@ export function CoverImage({
         ? { aspectRatio: activeSourceAspectRatio, height: "100%", width: "auto" }
         : { aspectRatio: activeSourceAspectRatio, height: "auto", width: "100%" };
   const creatorLine = coverStrings.creatorLine(creators);
+  // A failed lookup or image says so; only a settled lookup without an image says there is none.
+  const placeholderLabel =
+    lookup === "failed" || imageFailed
+      ? coverStrings.failedLabel(title, creatorLine)
+      : coverStrings.placeholderLabel(title, creatorLine);
   const notifySettled = useCallback(() => {
     if (onSettled === undefined || settledSourceRef.current === requestedSource) return;
     settledSourceRef.current = requestedSource;
@@ -224,7 +241,7 @@ export function CoverImage({
         >
           <div
             aria-hidden={decorative || undefined}
-            aria-label={decorative ? undefined : coverStrings.placeholderLabel(title, creatorLine)}
+            aria-label={decorative ? undefined : placeholderLabel}
             className="cover-image__hero-frame cover-image--placeholder relative z-10 h-[calc(100%-var(--space-8))] w-auto max-w-[calc(100%-var(--space-8))] overflow-hidden rounded-[var(--radius-cover)] border border-line/50 bg-surface-1 text-text-muted shadow-[var(--shadow-raised)] aspect-[30/43]"
             role={decorative ? undefined : "img"}
           >
@@ -238,7 +255,7 @@ export function CoverImage({
       <span
         ref={setVisibilityRoot}
         aria-hidden={decorative || undefined}
-        aria-label={decorative ? undefined : coverStrings.placeholderLabel(title, creatorLine)}
+        aria-label={decorative ? undefined : placeholderLabel}
         className={cn(
           "cover-image cover-image--placeholder relative isolate block w-full overflow-hidden rounded-[var(--radius-cover)] border border-line/50 bg-surface-1 text-text-muted aspect-[30/43]",
           className,
@@ -246,6 +263,53 @@ export function CoverImage({
         role={decorative ? undefined : "img"}
       >
         <PlaceholderContent creatorLine={creatorLine} title={title} />
+      </span>
+    );
+  }
+
+  if (lookupPending) {
+    const pendingLabel = decorative ? undefined : coverStrings.loadingLabel(title);
+    const shimmer = (
+      <CoverShimmer loaded={false}>
+        <PlaceholderContent creatorLine={creatorLine} generated title={title} />
+      </CoverShimmer>
+    );
+    if (variant === "hero") {
+      return (
+        <div
+          ref={setVisibilityRoot}
+          className={cn(
+            "cover-image cover-image--hero relative isolate grid h-[40vh] max-h-[40vh] w-full place-items-center overflow-hidden rounded-[var(--radius-card)] border border-line/50 bg-surface-1",
+            className,
+          )}
+        >
+          <div
+            aria-busy="true"
+            aria-hidden={decorative || undefined}
+            aria-label={pendingLabel}
+            className="cover-image__hero-frame relative z-10 h-[calc(100%-var(--space-8))] w-auto max-w-[calc(100%-var(--space-8))] overflow-hidden rounded-[var(--radius-cover)] border border-line/50 bg-surface-1 shadow-[var(--shadow-raised)] aspect-[30/43]"
+            role={decorative ? undefined : "img"}
+          >
+            {shimmer}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <span
+        ref={setVisibilityRoot}
+        aria-busy="true"
+        aria-hidden={decorative || undefined}
+        aria-label={pendingLabel}
+        className={cn(
+          "cover-image relative isolate grid w-full place-items-center overflow-hidden rounded-[var(--radius-cover)] border border-line/50 bg-surface-1 aspect-[30/43]",
+          className,
+        )}
+        data-cover-lookup="pending"
+        role={decorative ? undefined : "img"}
+      >
+        {shimmer}
       </span>
     );
   }

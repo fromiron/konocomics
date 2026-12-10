@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { useRef, type ReactNode } from "react";
 
@@ -25,7 +26,7 @@ type QuickPreviewBaseProps = Readonly<{
   open: boolean;
   opener: HTMLElement | null;
   work: QuickPreviewWork | null;
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   onOpenChange: (open: boolean) => void;
   onCoverVisible?: () => void;
   /** Replaces the recommendations page's description under the title. */

@@ -270,7 +270,7 @@ async function confirmImport(page: Page) {
   await preview.getByRole("button", { name: "置き換える内容を確認" }).click();
   const dialog = page.getByRole("dialog", { name: "現在のデータを置き換えますか？" });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "置き換える", exact: true }).click();
+  await dialog.getByRole("button", { name: "現在のデータをすべて置き換える", exact: true }).click();
   await expect(
     page.getByText("データを復元しました。おすすめは次に開いたときに再計算されます。", {
       exact: true,
@@ -493,12 +493,12 @@ async function completeKeyboardOnboarding(
   await expect(negativeSearch).toHaveValue("");
   await expect(page).not.toHaveURL(/[?&]q=/u);
   await page.keyboard.type("MONSTER");
-  const candidateGroup = page.getByRole("group", { name: "MONSTER — この作品について" });
+  const candidateGroup = page.getByRole("radiogroup", { name: "MONSTER — この作品について" });
   await expect(candidateGroup).toBeVisible();
   await page.keyboard.press("Tab");
   await expect(candidateGroup.getByRole("radio", { name: "合わなかった" })).toBeFocused();
   await page.keyboard.press("Space");
-  const selectedGroup = page.getByRole("group", { name: "MONSTER — この作品について" });
+  const selectedGroup = page.getByRole("radiogroup", { name: "MONSTER — この作品について" });
   const selectedDisposition = selectedGroup.getByRole("radio", { name: "合わなかった" });
   await expect(selectedDisposition).toBeChecked();
   await expect(selectedDisposition).toBeFocused();
@@ -1930,7 +1930,10 @@ test.describe("Slice 8 provider and work-detail journey", () => {
     });
 
     await page.goto("/onboarding");
-    const onboardingPlaceholder = page.getByRole("img", { name: /表紙画像はありません/u }).first();
+    // A provider outage is a failed lookup, not a work without a cover (audit [2]).
+    const onboardingPlaceholder = page
+      .getByRole("img", { name: /表紙を読み込めませんでした/u })
+      .first();
     await expect(onboardingPlaceholder).toBeVisible();
 
     await completeKeyboardOnboarding(page);
@@ -1950,7 +1953,7 @@ test.describe("Slice 8 provider and work-detail journey", () => {
     providerTitle =
       (await firstCard.getByRole("heading", { level: 3 }).textContent())?.trim() ?? "";
     expect(providerTitle).not.toBe("");
-    await expect(firstCard.getByRole("img", { name: /表紙画像はありません/u })).toBeVisible();
+    await expect(firstCard.getByRole("img", { name: /表紙を読み込めませんでした/u })).toBeVisible();
 
     const detailLink = firstCard.getByRole("link", { name: /作品詳細を見る$/u });
     await expect(detailLink).toHaveAttribute("href", `/works/${workId}`);
@@ -1975,7 +1978,7 @@ test.describe("Slice 8 provider and work-detail journey", () => {
     await expect(detail.getByText("在庫・発送", { exact: true })).toHaveCount(0);
 
     const searchLink = detail.getByRole("link", {
-      name: "楽天ブックスで検索する(新しいタブ)",
+      name: "楽天ブックスで検索（新しいタブ）",
     });
     const searchHref = await searchLink.getAttribute("href");
     expect(searchHref).toBeTruthy();
@@ -1991,9 +1994,8 @@ test.describe("Slice 8 provider and work-detail journey", () => {
     const planned = detail.getByRole("button", { name: "読みたい", exact: true });
     await planned.click();
     await expect(planned).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      detail.getByRole("region", { name: "読書状態", exact: true }).getByRole("status"),
-    ).toContainText("読みたいに追加しました。");
+    // Reading-state outcomes go to the page's single snackbar (audit [14]).
+    await expect(page.locator("[data-slot='snackbar']")).toContainText("読みたいに追加しました。");
     await expect
       .poll(() => readStoredRecord(page, "userWorks", workId))
       .toEqual(expect.objectContaining({ workId, readingState: "planned" }));
@@ -2018,7 +2020,7 @@ test.describe("Slice 8 provider and work-detail journey", () => {
 
     await expect(restoredDetail.getByText(itemCaption, { exact: true })).toBeVisible();
     const purchaseLink = restoredDetail.getByRole("link", {
-      name: "楽天ブックスを開く(新しいタブ)",
+      name: "楽天ブックスで見る（新しいタブ）",
     });
     await expect(purchaseLink).toHaveAttribute("href", affiliateUrl);
     await expect(purchaseLink).toHaveAttribute("target", "_blank");
@@ -2044,17 +2046,17 @@ test.describe("Slice 8 provider and work-detail journey", () => {
     const completedState = restoredDetail.getByRole("button", { name: "読んだ", exact: true });
     await completedState.click();
     await expect(completedState).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      restoredDetail.getByRole("region", { name: "読書状態", exact: true }).getByRole("status"),
-    ).toContainText("「読んだ」を保存しました。");
+    await expect(page.locator("[data-slot='snackbar']")).toContainText(
+      "「読んだ」を保存しました。",
+    );
     await expect
       .poll(() => readStoredRecord(page, "userWorks", workId))
       .toEqual(expect.objectContaining({ workId, readingState: "completed" }));
 
     await staleDetail.getByRole("button", { name: "読みたい", exact: true }).click();
-    await expect(
-      staleDetail.getByRole("region", { name: "読書状態", exact: true }).getByRole("status"),
-    ).toContainText("別の画面で更新された記録を残しました。最新の読書状態を表示しています。");
+    await expect(stalePage.locator("[data-slot='snackbar']")).toContainText(
+      "別の画面で更新された記録を残しました。最新の読書状態を表示しています。",
+    );
     await expect(staleDetail.getByRole("button", { name: "読んだ", exact: true })).toHaveAttribute(
       "aria-pressed",
       "true",
@@ -2098,6 +2100,8 @@ test.describe("Slice 9 library and external-work journey", () => {
     const catalogTitle = "20世紀少年";
     const catalogWorkId = "20th-century-boys";
     const externalTitle = "E2E カタログ外作品 完全版 1";
+    // The library keeps the work, not the listed volume (audit [35]).
+    const externalWorkTitle = "E2E カタログ外作品 完全版";
     const externalCreator = "検証作者";
     const externalIsbn = "9784101010014";
     const externalMergeTitle = "E2E カタログ外作品 2";
@@ -2298,7 +2302,7 @@ test.describe("Slice 9 library and external-work journey", () => {
             readingState: "planned",
             workId: externalId,
           }),
-          title: externalTitle,
+          title: externalWorkTitle,
         }),
       );
     const storedIdentity = (await readProductState(appPage)).externalWorks.find(
@@ -2310,10 +2314,10 @@ test.describe("Slice 9 library and external-work journey", () => {
     await expect(externalSearch).toBeHidden();
 
     await appPage.getByRole("tab", { name: "読みたい" }).click();
-    await appPage.getByRole("button", { name: `「${externalTitle}」の記録を編集` }).click();
-    const externalEditor = appPage.getByRole("dialog", { name: externalTitle });
+    await appPage.getByRole("button", { name: `「${externalWorkTitle}」の記録を編集` }).click();
+    const externalEditor = appPage.getByRole("dialog", { name: externalWorkTitle });
     await expect(
-      externalEditor.getByRole("heading", { level: 2, name: externalTitle }),
+      externalEditor.getByRole("heading", { level: 2, name: externalWorkTitle }),
     ).toBeVisible();
     const externalDetailLink = externalEditor.getByRole("link", {
       name: "カタログ外作品の詳細を見る",
@@ -2338,31 +2342,25 @@ test.describe("Slice 9 library and external-work journey", () => {
       .getByRole("listitem")
       .filter({ hasText: externalMergeTitle });
     await expect(mergeProviderResult).toHaveCount(1);
-    await mergeProviderResult.getByRole("button", { name: "カタログ外として追加" }).click();
+    // Another volume of the registered work is that work, not a new one to add (audit [35]).
     await expect(
-      mergeSearch.getByText(
-        `「${externalMergeTitle}」はすでにライブラリにあります。最新の記録を表示しています。`,
-        {
-          exact: true,
-        },
-      ),
-    ).toBeVisible();
-    await expect
-      .poll(async () =>
-        (await readProductState(mergePage)).externalWorks.find(
-          (record) => record.id === externalId,
-        ),
-      )
-      .toEqual(
-        expect.objectContaining({
-          isbnSamples: [externalIsbn, externalMergeIsbn],
-          record: expect.objectContaining({
-            readingState: "planned",
-            workId: externalId,
-          }),
-          title: externalTitle,
+      mergeProviderResult.getByRole("button", { name: "同じ作品を登録済み" }),
+    ).toBeDisabled();
+    await expect(
+      mergeProviderResult.getByRole("button", { name: "カタログ外として追加" }),
+    ).toHaveCount(0);
+    expect(
+      (await readProductState(mergePage)).externalWorks.find((record) => record.id === externalId),
+    ).toEqual(
+      expect.objectContaining({
+        isbnSamples: [externalIsbn],
+        record: expect.objectContaining({
+          readingState: "planned",
+          workId: externalId,
         }),
-      );
+        title: externalWorkTitle,
+      }),
+    );
     await mergePage.close();
 
     await externalEditor.getByRole("button", { name: "変更を保存" }).click();
@@ -2375,7 +2373,7 @@ test.describe("Slice 9 library and external-work journey", () => {
       )
       .toEqual(
         expect.objectContaining({
-          isbnSamples: [externalIsbn, externalMergeIsbn],
+          isbnSamples: [externalIsbn],
           record: expect.objectContaining({
             progress: { volume: 3 },
             reaction: "favorite",
@@ -2409,7 +2407,7 @@ test.describe("Slice 9 library and external-work journey", () => {
     );
     const externalDetail = appPage.locator(`main[data-external-work-detail='${externalId}']`);
     await expect(
-      externalDetail.getByRole("heading", { level: 1, name: externalTitle }),
+      externalDetail.getByRole("heading", { level: 1, name: externalWorkTitle }),
     ).toBeVisible();
     await expect(
       externalDetail
@@ -2429,7 +2427,7 @@ test.describe("Slice 9 library and external-work journey", () => {
       `main[data-external-work-detail='${externalId}']`,
     );
     await expect(
-      reloadedExternalDetail.getByRole("heading", { level: 1, name: externalTitle }),
+      reloadedExternalDetail.getByRole("heading", { level: 1, name: externalWorkTitle }),
     ).toBeVisible();
     await expect(
       reloadedExternalDetail
@@ -2486,7 +2484,7 @@ test.describe("Slice 9 library and external-work journey", () => {
     await appPage.goto("/library");
     await appPage.getByRole("tab", { name: /^読んだ、/u }).click();
     await expect(
-      appPage.getByRole("button", { name: `「${externalTitle}」の記録を編集` }),
+      appPage.getByRole("button", { name: `「${externalWorkTitle}」の記録を編集` }),
     ).toBeVisible();
     await expect(
       appPage.getByRole("button", { name: `「${corruptTitle}」の記録を編集` }),
@@ -2512,6 +2510,8 @@ test.describe("Slice 10 data-sovereignty journey", () => {
   }, testInfo) => {
     test.setTimeout(300_000);
     const externalTitle = "E2E カタログ外作品 完全版 1";
+    // The library keeps the work, not the listed volume (audit [35]).
+    const externalWorkTitle = "E2E カタログ外作品 完全版";
     const externalCreator = "検証作者";
     const externalIsbn = "9784101010014";
     const externalNormalizedKey = '["e2e かたろぐ外作品","検証作者"]';
@@ -2639,8 +2639,8 @@ test.describe("Slice 10 data-sovereignty journey", () => {
     await externalSearch.getByRole("button", { name: "閉じる" }).click();
 
     await page.getByRole("tab", { name: "読みたい" }).click();
-    await page.getByRole("button", { name: `「${externalTitle}」の記録を編集` }).click();
-    const externalEditor = page.getByRole("dialog", { name: externalTitle });
+    await page.getByRole("button", { name: `「${externalWorkTitle}」の記録を編集` }).click();
+    const externalEditor = page.getByRole("dialog", { name: externalWorkTitle });
     await expect(
       externalEditor.getByRole("link", { name: "カタログ外作品の詳細を見る" }),
     ).toHaveAttribute("href", canonicalExternalHref);
@@ -2814,8 +2814,8 @@ test.describe("Slice 10 data-sovereignty journey", () => {
     await page.getByRole("tab", { name: "読んだ" }).click();
     await expect(page.getByRole("button", { name: "「鋼の錬金術師」の記録を編集" })).toBeVisible();
     await page.getByRole("tab", { name: /^読んだ、/u }).click();
-    await page.getByRole("button", { name: `「${externalTitle}」の記録を編集` }).click();
-    const restoredExternalEditor = page.getByRole("dialog", { name: externalTitle });
+    await page.getByRole("button", { name: `「${externalWorkTitle}」の記録を編集` }).click();
+    const restoredExternalEditor = page.getByRole("dialog", { name: externalWorkTitle });
     await expect(
       restoredExternalEditor
         .getByRole("radiogroup", { name: "読書状態" })

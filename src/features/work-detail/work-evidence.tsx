@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { CoverImage } from "@/components/cover/CoverImage";
 import { Button } from "@/components/design-system/button";
@@ -18,7 +19,7 @@ type EvidenceProps = Readonly<{
   /** `named`: the lead sentence already names the lone anchor, so its caption is left out. */
   captions?: "visible" | "named";
   evidence: readonly WorkEvidence[];
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible(workId: string): void;
 }>;
 
@@ -40,7 +41,7 @@ function EvidenceCover({
 }: Readonly<{
   caption?: boolean;
   item: WorkEvidence;
-  coverUrl: string | null | undefined;
+  coverUrl: CoverSource | undefined;
   onCoverVisible(workId: string): void;
 }>) {
   return (

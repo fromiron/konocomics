@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { type Ref, useEffect, useId, useRef } from "react";
 import { XIcon } from "lucide-react";
 
@@ -23,7 +24,7 @@ import { cn } from "@/lib/utils";
 
 type NegativeWorkCardProps = Readonly<{
   work: Work;
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   onCoverVisible?: () => void;
   disabled: boolean;
   isPositive: boolean;
@@ -87,11 +88,8 @@ export function NegativeWorkCard({
           {isPositive ? labels.selectedPositive : labels.selectedNegative}
         </span>
       ) : (
-        <fieldset
-          aria-label={`${work.title} — ${labels.disposition}`}
-          className="negative-entry__disposition negative-result-card__disposition"
-        >
-          <legend className="sr-only">{labels.disposition}</legend>
+        // The radio group alone carries the name, so it is read once (2026-12-10 audit [50]).
+        <div className="negative-entry__disposition negative-result-card__disposition">
           <ChoiceChipRadioGroup<NegativeDisposition | "">
             aria-label={`${work.title} — ${labels.disposition}`}
             className="negative-result-card__choices"
@@ -105,7 +103,7 @@ export function NegativeWorkCard({
             <DispositionChoice label={labels.disliked} value="disliked" />
             <DispositionChoice label={labels.dropped} value="dropped" />
           </ChoiceChipRadioGroup>
-        </fieldset>
+        </div>
       )}
     </article>
   );
@@ -162,7 +160,7 @@ const NEGATIVE_REASON_GROUP_ORDER = ["content", "circumstance", "vague"] as cons
 
 type NegativeEntryEditorProps = Readonly<{
   work: Work;
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   onCoverVisible?: () => void;
   disabled: boolean;
   entry: NegativeOnboardingEntry;
@@ -212,7 +210,10 @@ export function NegativeEntryEditor({
   }, [focusDisposition]);
 
   return (
-    <article className="negative-entry grid gap-[var(--space-4)] rounded-[var(--radius-card)] border border-line bg-surface-1 p-[var(--space-4)]">
+    <article
+      className="negative-entry grid gap-[var(--space-4)] rounded-[var(--radius-card)] border border-line bg-surface-1 p-[var(--space-4)]"
+      data-negative-entry={work.id}
+    >
       <div className="negative-entry__identity grid grid-cols-[var(--space-12)_minmax(0,1fr)_var(--control-min-size)] items-center gap-[var(--space-3)]">
         <CoverImage
           coverUrl={coverUrl}
@@ -242,13 +243,14 @@ export function NegativeEntryEditor({
         </Button>
       </div>
 
-      <fieldset
-        aria-label={`${work.title} — ${labels.disposition}`}
-        className="negative-entry__disposition m-0 grid min-w-0 gap-[var(--space-content)] border-0 p-0"
-      >
-        <legend className="mb-[var(--space-content)] text-[length:var(--text-caption-size)] font-bold text-text-muted">
+      {/* The radio group alone carries the name; the visible caption repeats its second half. */}
+      <div className="negative-entry__disposition grid min-w-0 gap-[var(--space-content)]">
+        <p
+          aria-hidden="true"
+          className="text-[length:var(--text-caption-size)] font-bold text-text-muted"
+        >
           {labels.disposition}
-        </legend>
+        </p>
         <ChoiceChipRadioGroup<NegativeDisposition>
           aria-label={`${work.title} — ${labels.disposition}`}
           className="w-auto"
@@ -260,7 +262,7 @@ export function NegativeEntryEditor({
           <DispositionChoice inputRef={dislikedInputRef} label={labels.disliked} value="disliked" />
           <DispositionChoice inputRef={droppedInputRef} label={labels.dropped} value="dropped" />
         </ChoiceChipRadioGroup>
-      </fieldset>
+      </div>
 
       <div
         aria-label={`${work.title} — ${labels.reasons}`}

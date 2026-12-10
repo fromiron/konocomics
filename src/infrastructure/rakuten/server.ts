@@ -8,6 +8,11 @@ import { rakutenBookItemSchema, type RakutenBookItem } from "./schema";
 export const RAKUTEN_BOOKS_ENDPOINT =
   "https://openapi.rakuten.co.jp/services/api/BooksBook/Search/20170404";
 export const RAKUTEN_TIMEOUT_MS = 5_000;
+/** Rakuten admits about one request a second per application; a burst past it gets 429. */
+export const RAKUTEN_PACED_INTERVAL_MS = 1_050;
+const RAKUTEN_PACING_WINDOW_MS = 15_000;
+const RAKUTEN_MAX_ATTEMPTS = 3;
+const RAKUTEN_MAX_QUEUE_WAIT_MS = 30_000;
 export const RAKUTEN_CDN_CACHE_CONTROL = "public, s-maxage=86400, stale-while-revalidate=604800";
 
 export type RakutenCredentials = Readonly<{
@@ -167,7 +172,7 @@ function minimizeRakutenBook(value: z.infer<typeof upstreamRakutenBookSchema>): 
     itemUrl: value.itemUrl,
     affiliateUrl: value.affiliateUrl,
     imageUrl:
-      value.largeImageUrl === undefined
+      value.largeImageUrl === undefined || isRakutenNoImage(value.largeImageUrl)
         ? undefined
         : rewriteRakutenImageUrl(value.largeImageUrl, 600),
     chirayomiUrl: value.chirayomiUrl,
@@ -177,32 +182,123 @@ function minimizeRakutenBook(value: z.infer<typeof upstreamRakutenBookSchema>): 
   });
 }
 
+/**
+ * Rakuten answers a book without a cover with its 「NO IMAGE」 picture. That is the absence of a
+ * cover, not a cover: drop it so the client shows its own no-cover placeholder (audit [20]).
+ */
+function isRakutenNoImage(url: string) {
+  try {
+    return /\/noimage[^/]*$/iu.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
+
+type UpstreamTurn = Readonly<{ priority: number; start(): void; cancel(): void }>;
+
+const upstreamQueue: UpstreamTurn[] = [];
+let upstreamTimer: ReturnType<typeof setTimeout> | undefined;
+let nextUpstreamAt = 0;
+let pacedUntil = 0;
+
+function pumpUpstreamQueue() {
+  if (upstreamTimer !== undefined || upstreamQueue.length === 0) return;
+  upstreamTimer = setTimeout(
+    () => {
+      upstreamTimer = undefined;
+      const turn = upstreamQueue.shift();
+      if (turn !== undefined) {
+        if (Date.now() < pacedUntil) nextUpstreamAt = Date.now() + RAKUTEN_PACED_INTERVAL_MS;
+        turn.start();
+      }
+      pumpUpstreamQueue();
+    },
+    Math.max(0, nextUpstreamAt - Date.now()),
+  );
+}
+
+/**
+ * Waits for this instance's turn at the provider. Requests go straight through until the provider
+ * answers 429; from then until the pacing window closes they leave one at a time, a little over a
+ * second apart, user searches (lower priority number) ahead of cover lookups.
+ */
+function waitForUpstreamTurn(priority: number, signal: AbortSignal | undefined): Promise<void> {
+  if (Date.now() >= pacedUntil && upstreamQueue.length === 0 && upstreamTimer === undefined) {
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    const deadline = setTimeout(() => turn.cancel(), RAKUTEN_MAX_QUEUE_WAIT_MS);
+    const abort = () => turn.cancel();
+    const settle = () => {
+      clearTimeout(deadline);
+      signal?.removeEventListener("abort", abort);
+    };
+    const turn: UpstreamTurn = {
+      priority,
+      start: () => {
+        settle();
+        resolve();
+      },
+      cancel: () => {
+        settle();
+        const index = upstreamQueue.indexOf(turn);
+        if (index !== -1) upstreamQueue.splice(index, 1);
+        reject(new Error("Rakuten request left the queue"));
+      },
+    };
+    const index = upstreamQueue.findIndex((queued) => queued.priority > priority);
+    if (index === -1) upstreamQueue.push(turn);
+    else upstreamQueue.splice(index, 0, turn);
+    signal?.addEventListener("abort", abort, { once: true });
+    pumpUpstreamQueue();
+  });
+}
+
+function retryAfterMs(response: Response) {
+  const seconds = Number(response.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 5) * 1_000 : 1_000;
+}
+
 export async function fetchRakutenBooks(
   query: RakutenBooksQuery,
   credentials: RakutenCredentials,
   sourceRequest: Request,
 ): Promise<RakutenBookItem[]> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), RAKUTEN_TIMEOUT_MS);
   const userAgent = sourceRequest.headers.get("user-agent");
-  try {
-    const response = await fetch(buildRakutenUrl(query, credentials), {
-      cache: "no-store",
-      headers: {
-        Accept: "application/json",
-        accessKey: credentials.accessKey,
-        Origin: credentials.allowedOrigin,
-        Referer: `${credentials.allowedOrigin}/`,
-        ...(userAgent === null ? {} : { "User-Agent": userAgent }),
-      },
-      signal: controller.signal,
-    });
-    if (!response.ok) {
-      throw new Error(`Rakuten responded with ${String(response.status)}`);
+  // A user's search goes ahead of cover lookups; a retry goes ahead of first attempts.
+  const basePriority = query.kind === "item" ? 2 : 0;
+  for (let attempt = 1; ; attempt += 1) {
+    await waitForUpstreamTurn(
+      attempt === 1 ? basePriority : basePriority - 1,
+      sourceRequest.signal,
+    );
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), RAKUTEN_TIMEOUT_MS);
+    try {
+      const response = await fetch(buildRakutenUrl(query, credentials), {
+        cache: "no-store",
+        headers: {
+          Accept: "application/json",
+          accessKey: credentials.accessKey,
+          Origin: credentials.allowedOrigin,
+          Referer: `${credentials.allowedOrigin}/`,
+          ...(userAgent === null ? {} : { "User-Agent": userAgent }),
+        },
+        signal: controller.signal,
+      });
+      if (response.status === 429 && attempt < RAKUTEN_MAX_ATTEMPTS) {
+        const now = Date.now();
+        pacedUntil = now + RAKUTEN_PACING_WINDOW_MS;
+        nextUpstreamAt = Math.max(nextUpstreamAt, now + retryAfterMs(response));
+        continue;
+      }
+      if (!response.ok) {
+        throw new Error(`Rakuten responded with ${String(response.status)}`);
+      }
+      const payload: unknown = await response.json();
+      return upstreamRakutenResponseSchema.parse(payload).items.map(minimizeRakutenBook);
+    } finally {
+      clearTimeout(timeout);
     }
-    const payload: unknown = await response.json();
-    return upstreamRakutenResponseSchema.parse(payload).items.map(minimizeRakutenBook);
-  } finally {
-    clearTimeout(timeout);
   }
 }

@@ -114,9 +114,19 @@ export type DataTransferErrorCode =
   | "external-identity-invalid"
   | "incompatible-profile-state";
 
+/** Where in the file a rejected value sits: a part of the file and, in a list, its 0-based index. */
+export type DataTransferIssueSection =
+  "file" | "userWorks" | "externalWorks" | "profile" | "onboardingDraft";
+export type DataTransferIssue = Readonly<{
+  section: DataTransferIssueSection;
+  index: number | null;
+}>;
+
 type DataTransferErrorOptions = Readonly<{
   receivedVersion?: number;
+  /** Developer-facing detail; the UI words the failure from `code` and `issues` instead. */
   details?: string;
+  issues?: readonly DataTransferIssue[];
   cause?: unknown;
 }>;
 
@@ -124,6 +134,7 @@ export class DataTransferError extends Error {
   readonly code: DataTransferErrorCode;
   readonly receivedVersion: number | null;
   readonly details: string | null;
+  readonly issues: readonly DataTransferIssue[];
 
   constructor(
     code: DataTransferErrorCode,
@@ -135,6 +146,7 @@ export class DataTransferError extends Error {
     this.code = code;
     this.receivedVersion = options.receivedVersion ?? null;
     this.details = options.details ?? null;
+    this.issues = options.issues ?? [];
   }
 }
 
@@ -218,6 +230,39 @@ function issueDetails(error: unknown): string {
       .join("; ");
   }
   return error instanceof Error ? error.message : "Unknown validation error";
+}
+
+const FILE_SECTIONS = new Set<DataTransferIssueSection>([
+  "userWorks",
+  "externalWorks",
+  "profile",
+  "onboardingDraft",
+]);
+
+/**
+ * The locations of a validation failure. A part parsed on its own (`section`) has paths that
+ * start at its list index; a whole-file parse names the part first.
+ */
+function issueLocations(error: unknown, section: DataTransferIssueSection): DataTransferIssue[] {
+  if (!(error instanceof z.ZodError)) return [];
+  const seen = new Set<string>();
+  const locations: DataTransferIssue[] = [];
+  for (const { path } of error.issues) {
+    const head = path[0];
+    const partSection =
+      section !== "file"
+        ? section
+        : typeof head === "string" && FILE_SECTIONS.has(head as DataTransferIssueSection)
+          ? (head as DataTransferIssueSection)
+          : "file";
+    const indexSegment = section !== "file" ? head : partSection === "file" ? undefined : path[1];
+    const index = typeof indexSegment === "number" ? indexSegment : null;
+    const key = `${partSection}:${String(index)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    locations.push({ section: partSection, index });
+  }
+  return locations;
 }
 
 function rawObject(value: unknown): Record<string, unknown> | null {
@@ -309,7 +354,10 @@ async function assertExternalIdentities(
     throw new DataTransferError(
       "external-identity-invalid",
       "An external work identity does not match its canonical key and digest",
-      { details: record?.id ?? `externalWorks.${String(invalidIndex)}` },
+      {
+        details: record?.id ?? `externalWorks.${String(invalidIndex)}`,
+        issues: [{ section: "externalWorks", index: invalidIndex }],
+      },
     );
   }
 }
@@ -324,6 +372,7 @@ export async function validateUserDataSnapshot(
     throw new DataTransferError("invalid-format", "The data snapshot is invalid", {
       cause: error,
       details: issueDetails(error),
+      issues: issueLocations(error, "file"),
     });
   }
   await assertExternalIdentities(snapshot.externalWorks);
@@ -340,28 +389,34 @@ function parseExportEnvelope(value: unknown): ExportFileV1 {
     throw new DataTransferError("invalid-format", "The export file format is invalid", {
       cause: error,
       details: issueDetails(error),
+      issues: issueLocations(error, "file"),
     });
   }
 
-  let userWorks: UserWorkRecord[];
+  // Each part is parsed on its own, in file order, so a failure can name the part it is in.
+  const parsePart = <T>(section: DataTransferIssueSection, parse: () => T): T => {
+    try {
+      return parse();
+    } catch (error) {
+      throw new DataTransferError("invalid-format", "The export file data is invalid", {
+        cause: error,
+        details: issueDetails(error),
+        issues: issueLocations(error, section),
+      });
+    }
+  };
+  const userWorks: UserWorkRecord[] = parsePart("userWorks", () =>
+    parseUserWorks(envelope.userWorks),
+  );
+  const profile: ExportProfileV1 = parsePart("profile", () => ({
+    adjustments: parseProfileAdjustments(envelope.profile.adjustments),
+    policies: parseRecommendationPolicies(envelope.profile.policies),
+    onboardingCompletedAt: parseOnboardingCompletedAt(envelope.profile.onboardingCompletedAt),
+  }));
+  const onboardingDraft: OnboardingDraft | null = parsePart("onboardingDraft", () =>
+    envelope.onboardingDraft === null ? null : parseOnboardingDraft(envelope.onboardingDraft),
+  );
   let externalWorks: ExternalWorkRecord[];
-  let profile: ExportProfileV1;
-  let onboardingDraft: OnboardingDraft | null;
-  try {
-    userWorks = parseUserWorks(envelope.userWorks);
-    profile = {
-      adjustments: parseProfileAdjustments(envelope.profile.adjustments),
-      policies: parseRecommendationPolicies(envelope.profile.policies),
-      onboardingCompletedAt: parseOnboardingCompletedAt(envelope.profile.onboardingCompletedAt),
-    };
-    onboardingDraft =
-      envelope.onboardingDraft === null ? null : parseOnboardingDraft(envelope.onboardingDraft);
-  } catch (error) {
-    throw new DataTransferError("invalid-format", "The export file data is invalid", {
-      cause: error,
-      details: issueDetails(error),
-    });
-  }
 
   try {
     externalWorks = parseExternalWorks(envelope.externalWorks);
@@ -369,7 +424,11 @@ function parseExportEnvelope(value: unknown): ExportFileV1 {
     throw new DataTransferError(
       "external-identity-invalid",
       "The export contains an invalid external work",
-      { cause: error, details: issueDetails(error) },
+      {
+        cause: error,
+        details: issueDetails(error),
+        issues: issueLocations(error, "externalWorks"),
+      },
     );
   }
 

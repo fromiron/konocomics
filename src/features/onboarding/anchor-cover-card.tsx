@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import type { FocusEventHandler, KeyboardEventHandler, Ref } from "react";
 import { CheckIcon, PlusIcon, StarIcon } from "lucide-react";
 
@@ -28,7 +29,7 @@ type AnchorCardLabels = Readonly<{
 type AnchorCoverCardProps = Readonly<{
   work: Work;
   selection?: PositiveOnboardingEntry;
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   labels: AnchorCardLabels;
   onCoverVisible?: () => void;
   onToggleSelection: (workId: string) => void;

@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import type { CoverSource } from "@/components/cover/cover-source";
 
 import { DiscoveryCard } from "@/components/media/discovery-card";
 import { MediaShelf } from "@/components/media/media-shelf";
@@ -7,7 +7,7 @@ import { workDetailStrings } from "@/lib/strings";
 
 type WorkContrastProps = Readonly<{
   entries: readonly ContrastCard[];
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible(workId: string): void;
 }>;
 
@@ -25,17 +25,9 @@ export function WorkContrastSection({ entries, coverUrls, onCoverVisible }: Work
       {entries.map((work) => {
         const reason = strings.differences[work.axisId][work.direction];
         return (
+          // The title is the card's one link; a third 「作品を見る」 to the same page is gone
+          // (2026-12-10 audit [44]).
           <DiscoveryCard
-            action={
-              <Link
-                className="mt-auto inline-flex min-h-[var(--control-min-size)] items-center self-start text-[length:var(--font-size-14)] font-bold text-accent-ink underline decoration-line underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                params={{ workId: work.id }}
-                preload={false}
-                to="/works/$workId"
-              >
-                {strings.view}
-              </Link>
-            }
             coverUrl={coverUrls.get(work.id)}
             creators={work.creators}
             id={`work-contrast-${work.id}`}

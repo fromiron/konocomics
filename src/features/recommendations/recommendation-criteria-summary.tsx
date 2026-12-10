@@ -39,9 +39,11 @@ export function RecommendationCriteriaSummary({
           {preferenceLabels.length === 0
             ? recommendationStrings.criteria.basisWithoutPreferences(recordCount)
             : recommendationStrings.criteria.basis(recordCount, preferenceLabels.join("・"))}{" "}
-          {/* Inline padding gives the link a 44px target without making its line taller. */}
+          {/* As an inline block the link is one line box tall, so the padding makes the 44px
+              target and the matching negative margins keep the line as tall as before; inline
+              padding only reached about 41px (2026-12-10 audit [56]). */}
           <Link
-            className="py-[calc((var(--control-min-size)-1lh)/2)] font-bold whitespace-nowrap text-text underline underline-offset-4 hover:text-text-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-block -my-[calc((var(--control-min-size)-1lh)/2)] py-[calc((var(--control-min-size)-1lh)/2)] font-bold whitespace-nowrap text-text underline underline-offset-4 hover:text-text-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             preload={false}
             to="/taste"
           >

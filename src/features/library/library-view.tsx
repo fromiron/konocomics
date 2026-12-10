@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { BookmarkIcon, CheckIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -13,14 +14,19 @@ import { SummarySection, summaryLinkClassName } from "@/components/layout/summar
 import { Notice } from "@/components/design-system/notice";
 import { confirmedSeriesVolumeCounts } from "@/domain/catalog/series";
 import { bundledRecommendationContext } from "@/features/catalog/bundled-recommendation-context";
-import { parseExternalWorkId, type ExternalWorkId } from "@/domain/catalog/external-work";
+import {
+  createExternalWorkNormalizedKeyV1,
+  parseExternalWorkId,
+  type ExternalWorkId,
+} from "@/domain/catalog/external-work";
 import { isbnIdentityKey } from "@/domain/catalog/normalize";
 import type { CatalogV1, Work } from "@/domain/catalog/types";
 import { READING_STATES } from "@/domain/profile/reading-state";
 import type { ReadingState, UserWorkRecord } from "@/domain/profile/types";
 import { UserWorkConflictError, type ExternalWorkRecord } from "@/infrastructure/db";
 import type { RakutenBookItem } from "@/infrastructure/rakuten";
-import { WORK_QUERY_MAX_LENGTH } from "@/lib/search-query";
+import { WORK_QUERY_HINT_FROM, WORK_QUERY_MAX_LENGTH } from "@/lib/search-query";
+import { refocusIfLost } from "@/lib/focus";
 import { libraryStrings, searchStrings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
@@ -89,7 +95,7 @@ type LibraryViewProps = Readonly<{
   addCatalogWork(work: Work, state: LibraryAddState): Promise<LibraryAddOutcome>;
   addExternalWork(item: RakutenBookItem, state: LibraryAddState): Promise<LibraryAddOutcome>;
   catalog: CatalogV1;
-  catalogCoverUrls?: ReadonlyMap<string, string | null>;
+  catalogCoverUrls?: ReadonlyMap<string, CoverSource>;
   externalWorks: readonly ExternalWorkRecord[] | undefined;
   onCatalogCoverVisible?(workId: string): void;
   onActiveStateChange?(state: LibraryStateFilter): void;
@@ -116,6 +122,20 @@ type LibraryViewProps = Readonly<{
   userWorks: readonly UserWorkRecord[] | undefined;
   view?: LibraryViewMode;
 }>;
+
+/** The work identity a provider listing would be saved under, or null when it has none. */
+function externalNormalizedKey(item: RakutenBookItem) {
+  try {
+    return createExternalWorkNormalizedKeyV1(item.title, item.author);
+  } catch {
+    return null;
+  }
+}
+
+/** One editor per record version: a newer save elsewhere starts a fresh form. */
+function editorKey(row: Readonly<{ kind: string; id: string; record: UserWorkRecord }>) {
+  return `${row.kind}:${row.id}:${row.record.updatedAt}`;
+}
 
 export function LibraryView({
   discoveryContent,
@@ -159,6 +179,8 @@ export function LibraryView({
   const [panel, setPanel] = useState<"search" | SelectedRow>();
   const [opener, setOpener] = useState<HTMLElement | null>(null);
   const [busy, setBusy] = useState(false);
+  // Unsaved edits per opened record version, so closing the editor never throws them away.
+  const [drafts, setDrafts] = useState<ReadonlyMap<string, UserWorkRecord>>(() => new Map());
   const [message, setMessage] = useState<
     Readonly<{ kind: "status" | "error"; text: string }> | undefined
   >();
@@ -373,9 +395,14 @@ export function LibraryView({
                 type="search"
               />
             </label>
+            {/* Like onboarding (audit [25]), the limit takes screen space only near it, so the
+                first card is not pushed down on a phone (2026-12-10 audit [59]). */}
             <p
               id="library-filter-search-hint"
-              className="text-text-muted text-[length:var(--text-caption-size)]"
+              className={cn(
+                "text-text-muted text-[length:var(--text-caption-size)]",
+                queryInputProps.value.length < WORK_QUERY_HINT_FROM && "sr-only",
+              )}
             >
               {queryInputProps.value.length > WORK_QUERY_MAX_LENGTH
                 ? searchStrings.tooLong
@@ -485,7 +512,11 @@ export function LibraryView({
                   {hasQuery
                     ? libraryStrings.filteredEmpty.search(query.trim())
                     : favoriteOnly
-                      ? libraryStrings.filteredEmpty.favorite
+                      ? activeState === null
+                        ? libraryStrings.filteredEmpty.favorite
+                        : libraryStrings.filteredEmpty.favoriteInState(
+                            libraryStrings.tabs[activeState],
+                          )
                       : activeState === null
                         ? libraryStrings.overallEmpty.title
                         : libraryStrings.tabEmpty[activeState]}
@@ -502,12 +533,39 @@ export function LibraryView({
                 ) : null}
                 <div className="flex flex-wrap gap-[var(--space-content)]">
                   {hasQuery ? (
-                    <Button onClick={clearQuery} type="button" variant="outline">
+                    <Button
+                      onClick={() => {
+                        // The empty state (and this button) gives way to the results.
+                        refocusIfLost(() => resultsRef.current);
+                        clearQuery();
+                      }}
+                      type="button"
+                      variant="outline"
+                    >
                       {libraryStrings.filteredEmpty.clearSearch}
                     </Button>
                   ) : null}
+                  {favoriteOnly && activeState !== null ? (
+                    <Button
+                      onClick={() => {
+                        refocusIfLost(() => resultsRef.current);
+                        onFavoriteOnlyChange?.(false);
+                      }}
+                      type="button"
+                      variant="outline"
+                    >
+                      {libraryStrings.filteredEmpty.clearFavoriteOnly}
+                    </Button>
+                  ) : null}
                   {hasFilters ? (
-                    <Button onClick={clearFilters} type="button" variant="outline">
+                    <Button
+                      onClick={() => {
+                        refocusIfLost(() => resultsRef.current);
+                        clearFilters();
+                      }}
+                      type="button"
+                      variant="outline"
+                    >
                       {hasQuery
                         ? libraryStrings.filteredEmpty.clearFilters
                         : libraryStrings.filteredEmpty.showAll}
@@ -599,6 +657,8 @@ export function LibraryView({
         <ModalSurface
           labelledBy="library-search-title"
           initialFocusId="library-add-search"
+          // Opened from an empty state, the opener may be gone once a work was added.
+          fallbackFocusId={`library-tab-${activeState ?? "all"}`}
           onClose={closePanel}
           opener={opener}
           variant="search"
@@ -619,6 +679,13 @@ export function LibraryView({
                 ),
               ) === true
             }
+            isExternalSameWork={(item) => {
+              const key = externalNormalizedKey(item);
+              return (
+                key !== null &&
+                externalWorks?.some((external) => external.normalizedKey === key) === true
+              );
+            }}
             onAddCatalog={addCatalogWork}
             onAddExternal={addExternalWork}
           />
@@ -701,7 +768,26 @@ export function LibraryView({
             </div>
             <LibraryRecordEditor
               busy={busy}
-              key={`${selectedRow.kind}:${selectedRow.id}:${selectedRow.record.updatedAt}`}
+              draft={drafts.get(editorKey(selectedRow))}
+              key={editorKey(selectedRow)}
+              onDraftChange={(draft) => {
+                const key = editorKey(selectedRow);
+                setDrafts((current) => {
+                  if (draft === undefined ? !current.has(key) : current.get(key) === draft) {
+                    return current;
+                  }
+                  if (
+                    draft !== undefined &&
+                    JSON.stringify(current.get(key)) === JSON.stringify(draft)
+                  ) {
+                    return current;
+                  }
+                  const next = new Map(current);
+                  if (draft === undefined) next.delete(key);
+                  else next.set(key, draft);
+                  return next;
+                });
+              }}
               onSave={saveSelectedRecord}
               record={selectedRow.record}
               status={

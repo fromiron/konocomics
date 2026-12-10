@@ -430,7 +430,7 @@ describe("TasteFlow", () => {
 
     render(<TasteFlow />);
 
-    expect(await screen.findByText("分析の確信度: ふつう")).toBeTruthy();
+    expect(await screen.findByText("分析の確信度：ふつう")).toBeTruthy();
   });
 
   it("shows a one-line coaching summary for normal confidence that adds works through onboarding", async () => {
@@ -442,7 +442,7 @@ describe("TasteFlow", () => {
       "/onboarding",
     );
     expect(coachHeading.closest("section")?.querySelector("img")).toBeNull();
-    expect(screen.getByText("分析の確信度: ふつう")).toBeTruthy();
+    expect(screen.getByText("分析の確信度：ふつう")).toBeTruthy();
     expect(screen.queryByRole("link", { name: tasteStrings.addWorks })).toBeNull();
   });
 
@@ -459,9 +459,10 @@ describe("TasteFlow", () => {
 
     render(<TasteFlow />);
 
-    expect(await screen.findByText("分析の確信度: 高い")).toBeTruthy();
+    expect(await screen.findByText("分析の確信度：高い")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: tasteStrings.coach.heading })).toBeNull();
-    expect(screen.getByRole("link", { name: tasteStrings.addWorks })).toBeTruthy();
+    // A high-confidence DNA is not asked to 「精度を上げる」 (2026-12-10 audit [55]).
+    expect(screen.queryByRole("link", { name: tasteStrings.addWorks })).toBeNull();
     const recent = screen
       .getByRole("heading", { name: tasteStrings.recentFeedbackHeading })
       .closest("section");
@@ -771,7 +772,7 @@ describe("TasteFlow", () => {
       await waitFor(() => {
         expect(testState.saveProfileAdjustments).toHaveBeenCalledTimes(1);
         expect(testState.saveProfileAdjustments).toHaveBeenCalledWith(expected);
-        expect(reset.hasAttribute("disabled")).toBe(true);
+        expect(reset.getAttribute("aria-disabled")).toBe("true");
       });
       expect(container.querySelectorAll(".taste-factor-group__details:not([hidden])")).toHaveLength(
         0,
@@ -786,7 +787,7 @@ describe("TasteFlow", () => {
     testState.adjustments = { axes: {}, themes: {} };
     render(<TasteFlow group="genre" mode="adjust" />);
     const reset = await screen.findByRole("button", { name: tasteStrings.resetAll });
-    expect(reset.hasAttribute("disabled")).toBe(true);
+    expect(reset.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(reset);
     expect(testState.saveProfileAdjustments).not.toHaveBeenCalled();
     expect(screen.getByText(tasteStrings.genreAnalysisHelp)).toBeTruthy();
@@ -811,7 +812,7 @@ describe("TasteFlow", () => {
     await waitFor(() => {
       expect(testState.saveProfileAdjustments).toHaveBeenCalledTimes(1);
       expect(testState.saveProfileAdjustments).toHaveBeenCalledWith({ axes: {}, themes: {} });
-      expect(reset.hasAttribute("disabled")).toBe(true);
+      expect(reset.getAttribute("aria-disabled")).toBe("true");
     });
     const control = screen.getByRole("radiogroup", {
       name: tasteStrings.adjustmentGroupLabel("戦略的な展開"),
@@ -845,7 +846,7 @@ describe("TasteFlow", () => {
     expect(within(control).getByRole("radio", { name: "好き" }).getAttribute("aria-checked")).toBe(
       "true",
     );
-    expect(reset.hasAttribute("disabled")).toBe(false);
+    expect(reset.getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("restores stored adjustments on remount and rolls back a rejected save", async () => {

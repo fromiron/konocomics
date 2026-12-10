@@ -10,6 +10,8 @@ import {
   OnboardingAlreadyCompletedError,
   OnboardingWorkConflictError,
 } from "@/infrastructure/db/backend";
+import { onboardingStrings } from "@/lib/strings";
+
 import { createTestCatalog, createTestWork } from "../../helpers/catalog";
 
 const testState = vi.hoisted(() => ({
@@ -143,7 +145,10 @@ describe("OnboardingFlow finalization", () => {
     fireEvent.click(screen.getByRole("button", { name: NEXT_STEP }));
     expect(screen.getByRole("status").textContent).toContain("読書状態を確認");
     expect(testState.finalizeOnboarding).not.toHaveBeenCalled();
+    // Every restored row without a state is marked in words (audit [51]).
+    expect(screen.getAllByText("未確認")).toHaveLength(defaultPositiveWorks.length);
     fireEvent.click(screen.getByRole("button", { name: "すべて読んでいる" }));
+    expect(screen.queryByText("未確認")).toBeNull();
     const workStates = screen.getAllByRole("radiogroup", { name: "テスト作品の読書状態" });
     expect(workStates).toHaveLength(defaultPositiveWorks.length);
     const firstWorkStates = workStates[0] ?? screen.getByRole("radiogroup");
@@ -292,7 +297,7 @@ describe("OnboardingFlow finalization", () => {
       ),
     );
     expect(screen.getByRole("heading", { name: "候補から選ぶ" })).toBeTruthy();
-    expect(screen.getByRole("group", { name: "MONSTER — この作品について" })).toBeTruthy();
+    expect(screen.getByRole("radiogroup", { name: "MONSTER — この作品について" })).toBeTruthy();
     expect(testState.saveOnboardingDraft).toHaveBeenLastCalledWith(
       expect.objectContaining({
         step: 2,
@@ -374,7 +379,9 @@ describe("OnboardingFlow finalization", () => {
       screen.getByRole("heading", { level: 1, name: "好きなマンガを追加してください" }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "追加する (0/10)" }));
-    expect(screen.getByRole("button", { name: "追加する (0/10)" }).matches(":disabled")).toBe(true);
+    expect(
+      screen.getByRole("button", { name: "追加する (0/10)" }).getAttribute("aria-disabled"),
+    ).toBe("true");
     expect(screen.getByText("あと 5 作品")).toBeTruthy();
     expect(testState.finalizeOnboarding).not.toHaveBeenCalled();
     expect(testState.navigate).not.toHaveBeenCalled();
@@ -386,13 +393,15 @@ describe("OnboardingFlow finalization", () => {
     render(<OnboardingFlow />);
 
     expect(
-      screen.getByRole("heading", { level: 1, name: "あなたの Manga DNA を作りましょう" }),
+      screen.getByRole("heading", { level: 1, name: onboardingStrings.welcome.title }),
     ).toBeTruthy();
     // The step strip names the current step; there is no separate step heading.
     expect(currentStep()?.textContent).toContain("好きな作品を選ぶ");
     expect(screen.getByText("あと 5 作品")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: NEXT_STEP }));
-    expect(screen.getByRole("button", { name: NEXT_STEP }).matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: NEXT_STEP }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
     expect(testState.finalizeOnboarding).not.toHaveBeenCalled();
     expect(screen.getByText("まだ選ばれていません")).toBeTruthy();
   });
@@ -447,7 +456,7 @@ describe("OnboardingFlow finalization", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "緊張作品1 — 好きに追加" }));
 
     expect(screen.getByText("10 / 10 作品")).toBeTruthy();
-    expect(screen.getByText("「緊張作品1」は選択済みです。")).toBeTruthy();
+    expect(screen.getByText("「緊張作品1」を好きに追加しました。")).toBeTruthy();
     expect(testState.saveOnboardingDraft.mock.calls.at(-1)?.[0]).toMatchObject({
       positiveEntries: expect.arrayContaining([
         { workId: "horror-1", reaction: "liked", readingState: "completed" },
@@ -500,7 +509,7 @@ describe("OnboardingFlow finalization", () => {
     expect(
       screen.getByRole("heading", {
         level: 1,
-        name: "合わなかった・途中でやめたマンガはありますか？ 任意",
+        name: "合わなかった・途中でやめたマンガはありますか？",
       }),
     ).toBeTruthy();
     expect(screen.queryByRole("status")).toBeNull();
@@ -541,7 +550,7 @@ describe("OnboardingFlow finalization", () => {
     });
     await act(async () => vi.advanceTimersByTime(300));
 
-    const candidateGroup = screen.getByRole("group", { name: "候補作品 — この作品について" });
+    const candidateGroup = screen.getByRole("radiogroup", { name: "候補作品 — この作品について" });
     const candidateRadio = within(candidateGroup).getByRole("radio", { name: "合わなかった" });
     expect(candidateRadio.getAttribute("aria-disabled")).not.toBe("true");
     fireEvent.click(candidateRadio);
@@ -574,11 +583,13 @@ describe("OnboardingFlow finalization", () => {
 
     await waitFor(() => {
       expect(search.matches(":disabled")).toBe(true);
-      expect(remove.matches(":disabled")).toBe(true);
+      expect(remove.getAttribute("aria-disabled")).toBe("true");
       expect(disposition.getAttribute("aria-disabled")).toBe("true");
       expect(reason.getAttribute("aria-disabled")).toBe("true");
       expect(completionButtons).toHaveLength(2);
-      expect(completionButtons.every((button) => button.matches(":disabled"))).toBe(true);
+      expect(
+        completionButtons.every((button) => button.getAttribute("aria-disabled") === "true"),
+      ).toBe(true);
     });
 
     fireEvent.change(search, { target: { value: "べつ" } });
@@ -595,7 +606,9 @@ describe("OnboardingFlow finalization", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "好みを見る" }).matches(":disabled")).toBe(false);
+      expect(
+        screen.getByRole("button", { name: "好みを見る" }).getAttribute("aria-disabled"),
+      ).not.toBe("true");
       expect(
         screen.getByRole("searchbox", { name: "合わなかったマンガを検索" }).matches(":disabled"),
       ).toBe(false);
@@ -630,7 +643,7 @@ describe("OnboardingFlow finalization", () => {
     expect(radioNames).toEqual(["合わなかった", "途中でやめた"]);
     fireEvent.click(within(candidate).getByRole("radio", { name: "合わなかった" }));
 
-    const editor = screen.getByRole("group", { name: "MONSTER — この作品について" });
+    const editor = screen.getByRole("radiogroup", { name: "MONSTER — この作品について" });
     expect(
       within(editor)
         .getAllByRole("radio")
@@ -663,11 +676,30 @@ describe("OnboardingFlow finalization", () => {
     expect(currentStep()?.textContent).toContain("好きな作品を選ぶ");
   });
 
+  it("returns to STEP 1 when history leaves the STEP 2 entry, and goes back through it", () => {
+    testState.draft = { ...(testState.draft as object), negativeEntries: [] };
+    const onStepTwoLeft = vi.fn();
+
+    const view = render(<OnboardingFlow onStepTwoLeft={onStepTwoLeft} stepTwoInHistory />);
+    // The in-page way back goes through history while STEP 2 is its own entry (audit [51]).
+    fireEvent.click(screen.getByRole("button", { name: "好きな作品を選び直す" }));
+    expect(onStepTwoLeft).toHaveBeenCalledTimes(1);
+    expect(currentStep()?.textContent).not.toContain("好きな作品を選ぶ");
+
+    // Back (or the in-page button's history step) leaves the STEP 2 entry.
+    view.rerender(<OnboardingFlow onStepTwoLeft={onStepTwoLeft} stepTwoInHistory={false} />);
+
+    expect(testState.saveOnboardingDraft).toHaveBeenLastCalledWith(
+      expect.objectContaining({ step: 1, negativeEntries: [] }),
+    );
+    expect(currentStep()?.textContent).toContain("好きな作品を選ぶ");
+  });
+
   it("adds a suggested candidate without searching and keeps it reasonless until chosen", () => {
     testState.draft = { ...(testState.draft as object), negativeEntries: [] };
 
     render(<OnboardingFlow />);
-    const candidate = screen.getByRole("group", { name: "MONSTER — この作品について" });
+    const candidate = screen.getByRole("radiogroup", { name: "MONSTER — この作品について" });
     fireEvent.click(within(candidate).getByRole("radio", { name: "途中でやめた" }));
 
     expect(testState.saveOnboardingDraft).toHaveBeenLastCalledWith(
@@ -771,7 +803,7 @@ describe("OnboardingFlow add mode", () => {
     expect(testState.navigate).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByRole("heading", {
-        name: "合わなかった・途中でやめたマンガはありますか？ 任意",
+        name: "合わなかった・途中でやめたマンガはありますか？",
       }),
     ).toBeNull();
   });
@@ -803,7 +835,7 @@ describe("OnboardingFlow add mode", () => {
     useCatalogBackedProfile();
 
     render(<OnboardingFlow />);
-    expect(screen.queryByRole("heading", { name: "あなたの Manga DNA を作りましょう" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: onboardingStrings.welcome.title })).toBeNull();
     expect(screen.queryByRole("button", { name: "選択をクリア" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "追加候補 — 好きに追加" }));
     fireEvent.click(screen.getByRole("button", { name: "選択をクリア" }));
@@ -899,7 +931,7 @@ describe("OnboardingFlow add mode", () => {
     render(<OnboardingFlow />);
 
     expect(screen.queryByRole("button", { name: testCase.selectionName })).toBeNull();
-    expect(screen.queryByRole("group", { name: testCase.selectionName })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: testCase.selectionName })).toBeNull();
 
     fireEvent.change(screen.getByRole("searchbox", { name: testCase.searchLabel }), {
       target: { value: "MONSTER" },

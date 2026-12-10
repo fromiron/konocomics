@@ -88,20 +88,20 @@ describe("Rakuten client", () => {
     expect(routeFetch).toHaveBeenCalledOnce();
   });
 
-  it("releases a canceled search from the UI while queued behind cover requests", async () => {
+  it("sends a search at once even while every cover slot is busy", async () => {
     const responders: Array<(response: Response) => void> = [];
     const routeFetch = vi.fn(() => new Promise<Response>((resolve) => responders.push(resolve)));
     vi.stubGlobal("fetch", routeFetch);
-    const covers = Array.from({ length: 4 }, () => fetchRakutenBook(ITEM.isbn));
+    const covers = ["9784091855312", "9784091380135", "9784047260764", "9784065114698"].map(
+      (isbn) => fetchRakutenBook(isbn),
+    );
     await vi.waitFor(() => expect(routeFetch).toHaveBeenCalledTimes(4));
-    const controller = new AbortController();
-    const request = searchRakutenBooks("AKIRA", controller.signal);
-    const failure = expect(request).rejects.toMatchObject({ code: "provider_unavailable" });
-    controller.abort();
-    await failure;
-    responders.forEach((resolve) => resolve(Response.json({ listing: ITEM })));
-    await Promise.all(covers);
-    expect(routeFetch).toHaveBeenCalledTimes(4);
+    const search = searchRakutenBooks("AKIRA");
+    await vi.waitFor(() => expect(routeFetch).toHaveBeenCalledTimes(5));
+    responders[4]!(Response.json({ items: [ITEM] }));
+    await expect(search).resolves.toEqual([ITEM]);
+    responders.slice(0, 4).forEach((resolve) => resolve(Response.json({ listing: ITEM })));
+    await Promise.allSettled(covers);
   });
 
   it("normalizes ISBN and returns an item DTO", async () => {

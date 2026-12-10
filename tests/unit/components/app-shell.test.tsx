@@ -131,22 +131,46 @@ describe("AppShell recommendation guard", () => {
     expect(screen.getByText(navigationStrings.profileLoading)).toBeTruthy();
     expectFatalOnlyDom();
     await waitFor(() =>
-      expect(testState.navigate).toHaveBeenCalledWith({ to: "/onboarding", replace: true }),
+      expect(testState.navigate).toHaveBeenCalledWith({
+        to: "/onboarding",
+        replace: true,
+        state: { profileRequired: true },
+      }),
     );
   });
 
   it("renders the protected shell when the profile is usable", async () => {
     testState.userWorks = profile;
 
-    renderShell();
+    const view = renderShell();
 
     expect(await screen.findByText("recommendations-flow")).toBeTruthy();
     expect(screen.getByText(navigationStrings.skipLink)).toBeTruthy();
+    // The first load is not announced as a move; a later client navigation is.
     expect(
-      screen.getByText(
+      screen.queryByText(
         navigationStrings.routeAnnouncement(navigationStrings.items.recommendations),
       ),
+    ).toBeNull();
+    testState.pathname = "/taste";
+    view.rerender(
+      <CatalogIdentityProvider identity={identity}>
+        <AppShell>
+          <p>recommendations-flow</p>
+        </AppShell>
+      </CatalogIdentityProvider>,
+    );
+    expect(
+      await screen.findByText(navigationStrings.routeAnnouncement(navigationStrings.items.taste)),
     ).toBeTruthy();
+    testState.pathname = "/recommendations";
+    view.rerender(
+      <CatalogIdentityProvider identity={identity}>
+        <AppShell>
+          <p>recommendations-flow</p>
+        </AppShell>
+      </CatalogIdentityProvider>,
+    );
     expect(screen.getByRole("navigation", { name: navigationStrings.desktopLabel })).toBeTruthy();
     expect(screen.getByRole("navigation", { name: navigationStrings.mobileLabel })).toBeTruthy();
     const footer = document.querySelector("footer");
