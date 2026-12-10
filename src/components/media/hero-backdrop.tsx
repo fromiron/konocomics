@@ -4,10 +4,11 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { coverSourceForSize } from "@/components/cover/CoverImage";
+import { coverUrlOf, type CoverSource } from "@/components/cover/cover-source";
 import { cn } from "@/lib/utils";
 
 type HeroBackdropProps = Readonly<{
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   children: ReactNode;
   className?: string;
   priority?: boolean;
@@ -19,7 +20,7 @@ export function HeroBackdrop({
   coverUrl,
   priority = false,
 }: HeroBackdropProps) {
-  const source = coverUrl?.trim() ?? "";
+  const source = coverUrlOf(coverUrl)?.trim() ?? "";
   const fallbackSource = source === "" ? "" : coverSourceForSize(source, 200);
   const [failure, setFailure] = useState<{
     source: string;

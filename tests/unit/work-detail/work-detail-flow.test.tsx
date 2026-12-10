@@ -964,7 +964,10 @@ describe("WorkDetailFlow", () => {
     expect(
       await screen.findByRole("button", { name: workDetailStrings.provider.retry }),
     ).toBeTruthy();
-    expect(screen.queryByText(workDetailStrings.provider.unavailable)).toBeNull();
+    // The failed lookup says why price and stock are missing (2026-12-10 audit [19]).
+    expect(screen.getByText(workDetailStrings.provider.unavailable).getAttribute("role")).toBe(
+      "status",
+    );
     expect(screen.getByRole("heading", { name: workDetailStrings.synopsis.heading })).toBeTruthy();
     expect(screen.getByText(workDetailStrings.synopsis.unavailable)).toBeTruthy();
   });
@@ -1132,6 +1135,31 @@ describe("WorkDetailFlow", () => {
     ).toBe(cached.itemUrl);
   });
 
+  it("answers a work the reader rated いまいち with their record, not reasons it fits", () => {
+    testState.userWorks = [
+      ...catalog.works.slice(0, 5).map((work) => ({
+        workId: work.id,
+        readingState: "completed" as const,
+        reaction: "liked" as const,
+        updatedAt: "2026-08-14T00:00:00.000Z",
+      })),
+      {
+        workId: target.id,
+        readingState: "completed" as const,
+        reaction: "disliked" as const,
+        updatedAt: "2026-08-14T00:00:00.000Z",
+      },
+    ];
+
+    renderDetail();
+
+    const section = screen
+      .getByRole("heading", { name: workDetailStrings.compatibility.heading })
+      .closest("section")!;
+    expect(section.textContent).toContain(workDetailStrings.compatibility.recordedDisliked);
+    expect(section.querySelector("[data-evidence-layout]")).toBeNull();
+  });
+
   it("renders grounded compatibility with its evidence covers and no empty slots", async () => {
     testState.userWorks = catalog.works.slice(0, 5).map((work, index) => ({
       workId: work.id,
@@ -1210,7 +1238,11 @@ describe("WorkDetailFlow", () => {
         (candidate) => candidate.getAttribute("href") === `/works/${anchor.workId}`,
       );
       expect(link).toBeDefined();
-      expect(link?.textContent).toContain(anchor.title);
+      // The cover names the work whether it is still loading, missing or shown.
+      const cover = link?.querySelector("[role='img'], img");
+      expect(cover?.getAttribute("aria-label") ?? cover?.getAttribute("alt")).toContain(
+        anchor.title,
+      );
     }
     expect(within(evidence).queryByText(mediaStrings.evidencePlaceholder)).toBeNull();
     // The lead reason is said once, by the bubble under the covers.

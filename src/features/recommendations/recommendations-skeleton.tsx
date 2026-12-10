@@ -56,12 +56,15 @@ function ShelfRow() {
  * then the cover slots of the next shelf (03 §5). The status line is for assistive technology;
  * the silhouettes say the same thing on screen.
  */
-export function RecommendationsSkeleton({ status }: Readonly<{ status: string }>) {
+/** Without `status` it only holds the layout's space, as the unseen reserve before 200ms. */
+export function RecommendationsSkeleton({ status }: Readonly<{ status?: string }>) {
   return (
     <div className="recommendations-skeleton min-w-0">
-      <p className="sr-only" role="status">
-        {status}
-      </p>
+      {status === undefined ? null : (
+        <p className="sr-only" role="status">
+          {status}
+        </p>
+      )}
       <div aria-hidden="true">
         <ul className="m-0 flex list-none gap-[var(--space-3)] overflow-hidden p-0 [--featured-card-basis:17rem] sm:[--featured-card-basis:19rem] fine-hover:[--featured-card-basis:21.5rem]">
           {Array.from({ length: STAGE_FRAME_COUNT }, (_, index) => (

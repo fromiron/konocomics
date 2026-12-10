@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
@@ -20,7 +21,7 @@ function WorkPreviewList({
   ids: readonly string[];
   label: string;
   worksById: ReadonlyMap<string, Work>;
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible(workId: string): void;
 }>) {
   return (
@@ -92,7 +93,7 @@ export function RecommendationDiffPreview({
   before: readonly string[] | null;
   className?: string;
   worksById: ReadonlyMap<string, Work>;
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible(workId: string): void;
 }>) {
   const [unchangedExpanded, setUnchangedExpanded] = useState(false);

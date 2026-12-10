@@ -136,6 +136,25 @@ describe("Manga DNA share link", () => {
     }
   });
 
+  it("keeps the analysed count when a link is cut inside its work list", () => {
+    const search = formatDnaShareLinkSearch({
+      axes: [
+        { axisId: "pacing", level: 4 },
+        { axisId: "darkness", level: 3 },
+      ],
+      topPositions: [0, 1],
+      workIds: ["akira", "a-silent-voice", "fire-punch", "jujutsu-kaisen"],
+      evidence: [[], []],
+      analyzedWorkCount: 4,
+      recommendations: [],
+    });
+
+    expect(search.indexOf("&n=4")).toBeGreaterThan(-1);
+    expect(search.indexOf("&n=")).toBeLessThan(search.indexOf("&w="));
+    const cut = search.slice(0, search.indexOf(",fire-punch"));
+    expect(parseDnaShareLink(`?${cut}`)?.analyzedWorkCount).toBe(4);
+  });
+
   it("refuses to build a link without a known wheel Axis", () => {
     expect(
       buildDnaShareLink({

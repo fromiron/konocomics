@@ -183,7 +183,13 @@ describe("ExternalWorkDetailFlow", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: externalDetailStrings.remove.confirm }),
     );
-    await waitFor(() => expect(testState.navigate).toHaveBeenCalledWith({ to: "/library" }));
+    // The library says which work was removed (audit [58]).
+    await waitFor(() =>
+      expect(testState.navigate).toHaveBeenCalledWith({
+        to: "/library",
+        state: { removedTitle: record.title },
+      }),
+    );
     expect(testState.removeExternalWork).toHaveBeenCalledExactlyOnceWith(record.id, record);
     // Router navigation resolves after replacing the source route, while AppShell persists.
     view.rerender(
@@ -375,9 +381,9 @@ describe("ExternalWorkDetailFlow", () => {
     const saveButton = screen.getByRole<HTMLButtonElement>("button", {
       name: libraryStrings.editor.save,
     });
-    expect(saveButton.disabled).toBe(true);
+    expect(saveButton.getAttribute("aria-disabled")).toBe("true");
     choose(libraryStrings.editor.readingState, libraryStrings.tabs.completed);
-    expect(saveButton.disabled).toBe(false);
+    expect(saveButton.getAttribute("aria-disabled")).not.toBe("true");
     const form = screen.getByRole("button", { name: libraryStrings.editor.save }).closest("form")!;
     fireEvent.submit(form);
     fireEvent.submit(form);
@@ -401,9 +407,9 @@ describe("ExternalWorkDetailFlow", () => {
     const saveButton = screen.getByRole<HTMLButtonElement>("button", {
       name: libraryStrings.editor.save,
     });
-    expect(saveButton.disabled).toBe(true);
+    expect(saveButton.getAttribute("aria-disabled")).toBe("true");
     choose(libraryStrings.editor.readingState, libraryStrings.tabs.completed);
-    expect(saveButton.disabled).toBe(false);
+    expect(saveButton.getAttribute("aria-disabled")).not.toBe("true");
     fireEvent.click(screen.getByRole("button", { name: libraryStrings.editor.save }));
 
     expect((await screen.findByRole("alert")).textContent).toBe(externalDetailStrings.state.error);

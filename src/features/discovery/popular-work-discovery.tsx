@@ -80,6 +80,8 @@ export function PopularWorkDiscovery({
   const [notice, setNotice] = useState<SnackbarNotice>();
   const noticeId = useRef(0);
   const [items, setItems] = useState<readonly RakutenBookItem[]>([]);
+  // The sales list, its Catalog lookup or the chosen work failed or came back empty: no banner.
+  const [settledEmpty, setSettledEmpty] = useState(false);
   const recordedIds = useMemo(() => userWorks?.map((work) => work.workId), [userWorks]);
   const [list, setList] = useState<{ ids: readonly string[]; catalog: PopularCatalogMatches }>();
   const [dismissed, setDismissed] = useState(wasDismissed);
@@ -115,9 +117,13 @@ export function PopularWorkDiscovery({
     let active = true;
     void fetchPopularRakutenBooks()
       .then((next) => {
-        if (active) setItems(next);
+        if (!active) return;
+        setItems(next);
+        if (next.length === 0) setSettledEmpty(true);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setSettledEmpty(true);
+      });
     return () => {
       active = false;
     };
@@ -131,7 +137,9 @@ export function PopularWorkDiscovery({
       .then((catalog) => {
         if (active) setList({ ids: recordedIds, catalog });
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setSettledEmpty(true);
+      });
     return () => {
       active = false;
     };
@@ -401,6 +409,25 @@ export function PopularWorkDiscovery({
       </div>
     );
 
+  // Until the banner is known, hold its place so the shelves below do not jump when it lands
+  // (CLS, 2026-12-10 audit [7]). Only a failed or empty lookup gives the space back.
+  const pending =
+    !embedded &&
+    !dismissed &&
+    !settledEmpty &&
+    item === undefined &&
+    !(list !== undefined && list.ids === recordedIds && candidate === undefined);
+  if (pending && selection === null && message === undefined && notice === undefined) {
+    return (
+      <div
+        aria-hidden="true"
+        className="popular-work-discovery mt-[var(--space-shelf-group)]"
+        data-popular-discovery="recommendations"
+      >
+        <div className="popular-work-banner-placeholder" />
+      </div>
+    );
+  }
   if (
     (dismissed || item === undefined) &&
     selection === null &&
@@ -445,9 +472,11 @@ export function PopularWorkDiscovery({
               tabIndex={-1}
             >
               <button
+                aria-disabled={busy || undefined}
                 className="popular-work-banner__title"
-                disabled={busy}
-                onClick={(event) => void open("preview", event.currentTarget)}
+                onClick={(event) => {
+                  if (!busy) void open("preview", event.currentTarget);
+                }}
                 type="button"
               >
                 {popularWorkStrings.title(title)}

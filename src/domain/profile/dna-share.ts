@@ -130,7 +130,12 @@ export function buildDnaShareLink(input: {
   };
 }
 
-/** The `/share` query of a link (without `?`). Every value is URL-safe as written. */
+/**
+ * The `/share` query of a link (without `?`). Every value is URL-safe as written. The analysed
+ * count is always written and the long work list comes last, so a link cut short keeps its
+ * count, and a cut that drops `w` or an evidence position rejects the link (03 §4.1, 2026-12-10
+ * audit [53]).
+ */
 export function formatDnaShareLinkSearch(link: DnaShareLink) {
   const parts: [string, string][] = [
     ["v", DNA_SHARE_LINK_VERSION],
@@ -140,8 +145,8 @@ export function formatDnaShareLinkSearch(link: DnaShareLink) {
       link.axes.map((axis) => CODE_ALPHABET[V1_AXIS_CODES.indexOf(axis.axisId)] ?? "").join(""),
     ],
     ["top", link.topPositions.join("")],
+    ["n", String(link.analyzedWorkCount)],
   ];
-  if (link.workIds.length > 0) parts.push(["w", link.workIds.join(",")]);
   if (link.evidence.some((group) => group.length > 0)) {
     parts.push([
       "e",
@@ -151,9 +156,6 @@ export function formatDnaShareLinkSearch(link: DnaShareLink) {
         )
         .join(","),
     ]);
-  }
-  if (link.analyzedWorkCount !== link.workIds.length) {
-    parts.push(["n", String(link.analyzedWorkCount)]);
   }
   if (link.recommendations.length > 0) {
     parts.push([
@@ -167,6 +169,7 @@ export function formatDnaShareLinkSearch(link: DnaShareLink) {
         .join(","),
     ]);
   }
+  if (link.workIds.length > 0) parts.push(["w", link.workIds.join(",")]);
   return parts.map(([key, value]) => `${key}=${value}`).join("&");
 }
 

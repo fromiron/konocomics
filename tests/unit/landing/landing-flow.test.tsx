@@ -27,6 +27,7 @@ const testState = vi.hoisted(() => ({
   userWorks: undefined as UserWorkRecord[] | undefined,
   onboardingDraft: null as OnboardingDraft | null | undefined,
   onboardingCompletedAt: null as string | null | undefined,
+  locationState: {} as { dataDeleted?: boolean },
 }));
 
 vi.mock("@/features/catalog/personal-catalog-provider", async () => {
@@ -59,6 +60,11 @@ vi.mock("@tanstack/react-router", () => ({
     </a>
   ),
   useNavigate: () => testState.navigate,
+  useLocation: <T,>({
+    select,
+  }: {
+    select: (location: { state: { dataDeleted?: boolean } }) => T;
+  }) => select({ state: testState.locationState }),
 }));
 
 vi.mock("@/features/catalog/catalog-provider", () => ({
@@ -171,6 +177,7 @@ function likedRecords(count: number) {
 }
 
 beforeEach(() => {
+  testState.locationState = {};
   window.sessionStorage.clear();
   testState.catalog = { ...baseCatalog, works };
   testState.navigate.mockReset();
@@ -211,6 +218,15 @@ describe("LandingFlow profile routing", () => {
     );
   });
 
+  it("says that all data was deleted when the settings page sent the visitor here", () => {
+    testState.userWorks = [];
+    testState.locationState = { dataDeleted: true };
+
+    renderLanding();
+
+    expect(screen.getByRole("status").textContent).toContain(landingStrings.dataDeleted);
+  });
+
   it("renders the introduction for a first visit", () => {
     testState.userWorks = [];
 
@@ -223,8 +239,13 @@ describe("LandingFlow profile routing", () => {
         .getAllByRole("link", { name: landingStrings.cta })
         .map((link) => link.getAttribute("href")),
     ).toEqual(["/onboarding", "/onboarding"]);
+    // Each point is its own unbreakable span (audit [40]); the line still reads as one sentence.
     expect(
-      screen.getByText("登録なし · 2,410作品から提案 · データはこの端末だけに保存"),
+      screen.getByText(
+        (_, element) =>
+          element?.tagName === "P" &&
+          element.textContent === "登録なし · 2,410作品から提案 · データはこの端末だけに保存",
+      ),
     ).toBeTruthy();
 
     expect(testState.navigate).not.toHaveBeenCalled();

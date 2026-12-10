@@ -132,7 +132,7 @@
 - 하나의 parameterized route-schema test에서 `/onboarding`, `/taste`, `/recommendations`, `/library`, `/settings`, `/works/external`의 valid/default/malformed search를 검증한다. external duplicate `workId`만 기존 invalid-link/no-lookup 계약을 유지한다.
 - route/build integration은 `/` prerender, bundled `/works/$workId` prerender, unknown work not-found, local-state 5 route의 client boundary, `/works/external` static shell을 확인한다. server loader/`beforeLoad`에서 Dexie를 열지 않는다.
 - 같은 frozen fixture에서 migration 전후 추천 work ID 순서, contribution, confidence level, explanation source를 byte-equivalent하게 비교한다. 새 산식 테스트를 복제하지 않는다.
-- 기존 Export/Import/external identity/Rakuten server-route 테스트를 그대로 통과시킨다. 1초 client throttle은 development에서만 활성이고 production/test에는 지연이 없음을 한 기존 client test에 추가한다.
+- 기존 Export/Import/external identity/Rakuten server-route 테스트를 그대로 통과시킨다. 브라우저는 강제 간격 없이 표지 조회만 동시 4건으로 제한하고 검색은 그 제한을 거치지 않음을, 서버 route는 상류 `429`를 `Retry-After` 뒤 재시도하고 그 뒤 요청을 간격을 두어 보냄을 기존 client·route test에서 확인한다.
 - source contract는 feature/route가 `src/components/ui/**` primitive를 직접 import하지 않고 `src/components/design-system/**` wrapper를 쓰는지 확인한다. 새 visual-regression infrastructure는 만들지 않는다.
 - 추천 피드백 full-shell, DNA coaching half-shell, Library data-portability half-shell의 표시 조건·CTA 경로·decorative `img`를 기존 flow 유닛 테스트로 회귀한다. 새 제품 E2E 시나리오를 추가하지 않는다.
 

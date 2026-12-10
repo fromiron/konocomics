@@ -246,6 +246,22 @@ describe("LandingLogoReveal", () => {
     expect(revealRoot().dataset.motion).toBe("static");
   });
 
+  it("settles static when the font is still loading after the wait limit", async () => {
+    vi.useFakeTimers();
+    setFontsReady(new Promise(() => {}));
+    render(<LandingLogoReveal />);
+    expect(revealRoot().dataset.phase).toBe("waiting-fonts");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(399);
+    });
+    expect(revealRoot().dataset.phase).toBe("waiting-fonts");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(revealRoot().dataset.phase).toBe("complete");
+  });
+
   it("finishes permanently when reduced motion becomes requested", async () => {
     vi.useFakeTimers();
     render(<LandingLogoReveal />);

@@ -17,8 +17,10 @@ export const COVER_CARD_IDENTITY_LINK_CLASSNAME =
   "min-h-[var(--control-min-size)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring";
 
 /** The title outside the cover: two lines, reserved so cards in a row keep one height. */
+// A long Latin word breaks inside the two clamped lines instead of running past the card
+// (2026-12-10 audit [56]).
 export const COVER_CARD_TITLE_CLASSNAME =
-  "line-clamp-2 text-[length:var(--font-size-14)] leading-tight font-bold text-text-strong min-h-[2.5em]";
+  "line-clamp-2 text-[length:var(--font-size-14)] leading-tight font-bold text-text-strong min-h-[2.5em] [overflow-wrap:anywhere]";
 
 /** One muted line under the title, such as the creators. */
 export const COVER_CARD_META_CLASSNAME =

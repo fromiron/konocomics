@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { ExternalLinkIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -80,16 +81,29 @@ function ShareCta({ visitor }: Readonly<{ visitor: LandingVisitorState }>) {
         {visitor === "profile" ? strings.cta.profileHeading : strings.cta.heading}
       </h2>
       <p className="text-[length:var(--font-size-14)] text-text-muted">{strings.cta.description}</p>
-      <Link
-        className={buttonClassName({
-          className: "mt-[var(--space-2)] min-h-12 px-[var(--space-8)] font-bold",
-        })}
-        data-share-visitor={visitor}
-        preload={false}
-        to={visitor === "profile" ? "/taste" : "/onboarding"}
-      >
-        {strings.cta.byVisitor[visitor]}
-      </Link>
+      {visitor === "pending" ? (
+        // The action waits for the visitor's state instead of showing a guess (03 §1).
+        <span
+          aria-hidden="true"
+          className={buttonClassName({
+            className: "invisible mt-[var(--space-2)] min-h-12 px-[var(--space-8)] font-bold",
+          })}
+          data-share-visitor="pending"
+        >
+          {strings.cta.byVisitor.new}
+        </span>
+      ) : (
+        <Link
+          className={buttonClassName({
+            className: "mt-[var(--space-2)] min-h-12 px-[var(--space-8)] font-bold",
+          })}
+          data-share-visitor={visitor}
+          preload={false}
+          to={visitor === "profile" ? "/taste" : "/onboarding"}
+        >
+          {strings.cta.byVisitor[visitor]}
+        </Link>
+      )}
     </section>
   );
 }
@@ -118,7 +132,7 @@ function SharedRecommendation({
   reasonFactorId,
   work,
 }: Readonly<{
-  coverUrl: string | null | undefined;
+  coverUrl: CoverSource | undefined;
   links: RecommendationProviderLinks | undefined;
   onCoverVisible(): void;
   reasonFactorId: DnaShareReasonFactorId | undefined;
@@ -130,7 +144,7 @@ function SharedRecommendation({
     <DiscoveryCard
       action={
         <a
-          aria-label={`${work.title} ${directUrl === undefined ? providerStrings.searchNewTab : providerStrings.openNewTab}`}
+          aria-label={`${directUrl === undefined ? providerStrings.searchNewTab : providerStrings.openNewTab} ${work.title}`}
           className="mt-auto flex min-h-[var(--control-min-size)] items-center gap-[var(--space-1)] self-start text-[length:var(--text-caption-size)] font-bold text-accent-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           href={directUrl ?? buildRakutenBooksSearchUrl(work.title)}
           rel="noreferrer"

@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -25,7 +26,7 @@ type RecommendationShelfCardProps = Readonly<{
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   work: RecommendationScreenWork;
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   itemCaption?: string;
   priority?: boolean;
   resolveTitle: (workId: string) => string | undefined;

@@ -29,7 +29,7 @@ export function HomeClosing({ backdropUrl, visitor = "new" }: HomeClosingProps) 
       <div className="relative z-10 grid justify-items-start gap-[var(--space-4)]">
         <SectionHeading
           className="mb-0"
-          description={landingStrings.closing.description}
+          description={landingStrings.closing.descriptionByVisitor[visitor]}
           id={headingId}
           title={landingStrings.closing.title}
         />

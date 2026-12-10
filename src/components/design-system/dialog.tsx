@@ -59,13 +59,14 @@ export function DialogContent({
       showCloseButton={false}
       {...props}
     >
-      {children}
+      {/* The close button comes first in the reading and Tab order, so it never waits behind a
+          long form; it still sits at the top-right corner (2026-12-10 audit [54]). */}
       {showCloseButton ? (
         <PrimitiveDialogClose
           render={
             <Button
               aria-label={designSystemStrings.close}
-              className="absolute top-2 right-2"
+              className="absolute top-2 right-2 z-10"
               size="icon-sm"
               variant="ghost"
             />
@@ -74,6 +75,7 @@ export function DialogContent({
           <XIcon aria-hidden="true" />
         </PrimitiveDialogClose>
       ) : null}
+      {children}
     </PrimitiveDialogContent>
   );
 }

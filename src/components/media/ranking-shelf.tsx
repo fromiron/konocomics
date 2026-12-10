@@ -12,6 +12,7 @@ type RankingShelfProps = Readonly<{
   controlsPlacement?: "heading" | "overlay";
   trackClassName?: string;
   onPageChange?: (firstVisibleIndex: number) => void;
+  keepPositionSpace?: boolean;
 }>;
 
 export function RankingShelf({
@@ -20,6 +21,7 @@ export function RankingShelf({
   compactHeading = false,
   controlsPlacement = "heading",
   description,
+  keepPositionSpace,
   onPageChange,
   rankingKind,
   title,
@@ -31,6 +33,7 @@ export function RankingShelf({
       compactHeading={compactHeading}
       controlsPlacement={controlsPlacement}
       description={description}
+      keepPositionSpace={keepPositionSpace}
       listType={rankingKind === "unranked" ? "unordered" : "ordered"}
       onPageChange={onPageChange}
       title={title}

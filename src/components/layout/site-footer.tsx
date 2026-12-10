@@ -79,7 +79,7 @@ export function SiteFooter({ className, immersive = false }: SiteFooterProps) {
                   {group.links.map((link) => (
                     <li key={link.to}>
                       <Link
-                        className="inline-flex min-h-[var(--control-min-size)] items-center text-[length:var(--text-caption-size)] text-text-muted [@media(hover:hover)_and_(pointer:fine)]:hover:text-text-strong"
+                        className="inline-flex min-h-[var(--control-min-size)] min-w-[var(--control-min-size)] items-center text-[length:var(--text-caption-size)] text-text-muted [@media(hover:hover)_and_(pointer:fine)]:hover:text-text-strong"
                         preload={false}
                         search={link.to === "/" ? { landing: "1" } : {}}
                         to={link.to}
@@ -93,8 +93,9 @@ export function SiteFooter({ className, immersive = false }: SiteFooterProps) {
             ))}
           </div>
         </div>
-        <div className="site-footer__mark">
-          <BrandWordmark />
+        {/* The page has already named itself; the large closing wordmark is decoration (audit [38]). */}
+        <div aria-hidden="true" className="site-footer__mark">
+          <BrandWordmark decorative />
         </div>
       </div>
     </footer>

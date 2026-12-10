@@ -1,7 +1,7 @@
 "use client";
 
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { SiteFooter } from "@/components/layout/site-footer";
 import { CatalogFailure } from "@/features/catalog/catalog-provider";
@@ -58,8 +58,9 @@ function getRouteLabel(pathname: string) {
     return navigationStrings.items.settings;
   }
 
+  // A work detail announces its own title; the shell stays quiet there instead of saying both.
   if (pathname.startsWith("/works/")) {
-    return navigationStrings.routeNames.workDetail;
+    return null;
   }
 
   if (pathname === "/about") {
@@ -74,7 +75,9 @@ function getRouteLabel(pathname: string) {
     return navigationStrings.routeNames.onboarding;
   }
 
-  return navigationStrings.routeNames.home;
+  return pathname === "/"
+    ? navigationStrings.routeNames.home
+    : navigationStrings.routeNames.notFound;
 }
 
 function AppShellContent({
@@ -84,6 +87,11 @@ function AppShellContent({
   showMobileNavigation,
 }: AppShellContentProps) {
   const hasNavigation = showDesktopNavigation || showMobileNavigation;
+  // The first load is not a move: a screen reader reads the new document itself. Only later
+  // client-side navigations are announced (2026-12-10 audit [15]).
+  const [visited, setVisited] = useState({ pathname, moved: false });
+  if (visited.pathname !== pathname) setVisited({ pathname, moved: true });
+  const routeLabel = visited.moved ? getRouteLabel(pathname) : null;
 
   return (
     <div className={cn("app-shell min-h-dvh", hasNavigation && "app-shell--post-onboarding")}>
@@ -94,7 +102,7 @@ function AppShellContent({
         {navigationStrings.skipLink}
       </a>
       <p aria-atomic="true" aria-live="polite" className="visually-hidden sr-only">
-        {navigationStrings.routeAnnouncement(getRouteLabel(pathname))}
+        {routeLabel === null ? null : navigationStrings.routeAnnouncement(routeLabel)}
       </p>
       {showDesktopNavigation ? (
         <PostOnboardingNavigation activePathname={pathname} variant="desktop" />
@@ -109,7 +117,14 @@ function AppShellContent({
         id="app-content"
         tabIndex={-1}
       >
-        <div className="app-shell__page flex flex-1 flex-col pb-[var(--space-section-large)]">
+        {/* The page fills the first viewport, so the footer starts below the fold and a page that
+            loads its data late never drags the footer through view (CLS, 2026-12-10 audit [7]). */}
+        <div
+          className={cn(
+            "app-shell__page flex min-h-dvh flex-1 flex-col pb-[var(--space-section-large)]",
+            showDesktopNavigation && "md:min-h-[calc(100dvh-var(--desktop-navigation-height))]",
+          )}
+        >
           {children}
         </div>
         <SiteFooter immersive={!showMobileNavigation} />
@@ -126,6 +141,12 @@ export function AppShell({ children }: AppShellProps) {
   const navigate = useNavigate();
   const { hasProfile, error: profileError } = usePersonalProfile();
   const guarded = requiresProfile(pathname);
+  // The root shell outlives client navigations; once this visit has seen a usable profile, a
+  // guarded route re-reading storage keeps the header, tabs and footer instead of swapping the
+  // whole page for the wordmark (2026-12-10 audit [16]). A profile found missing clears it.
+  const [profileSeen, setProfileSeen] = useState(false);
+  if (hasProfile === true && !profileSeen) setProfileSeen(true);
+  if (hasProfile === false && profileSeen) setProfileSeen(false);
   // Home is only for first-time visitors (a usable profile is redirected to recommendations), so
   // it carries no product navigation; the hero's own brand line stands in for the header.
   const showDesktopNavigation = pathname !== "/";
@@ -133,11 +154,28 @@ export function AppShell({ children }: AppShellProps) {
 
   useEffect(() => {
     if (guarded && hasProfile === false) {
-      void navigate({ to: "/onboarding", replace: true });
+      // The onboarding says in one line why the visitor landed there (audit [42]).
+      void navigate({ to: "/onboarding", replace: true, state: { profileRequired: true } });
     }
   }, [guarded, hasProfile, navigate]);
 
   if (guarded && profileError) return <CatalogFailure />;
+
+  if (guarded && hasProfile === undefined && profileSeen) {
+    return (
+      <AppShellContent
+        pathname={pathname}
+        showDesktopNavigation={showDesktopNavigation}
+        showMobileNavigation={showMobileNavigation}
+      >
+        <div aria-busy="true" className="flex-1">
+          <p aria-live="polite" className="sr-only">
+            {navigationStrings.profileLoading}
+          </p>
+        </div>
+      </AppShellContent>
+    );
+  }
 
   if (guarded && hasProfile !== true) {
     return (

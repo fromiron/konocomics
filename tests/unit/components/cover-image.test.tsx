@@ -21,7 +21,7 @@ describe("CoverImage accessibility contract", () => {
         <CoverImage coverUrl="https://example.com/missing.jpg" creators={["作者"]} title="作品" />,
       );
       expect(
-        screen.getByRole("img", { name: "作品の表紙画像はありません。作者 作者" }),
+        screen.getByRole("img", { name: "作品の表紙を読み込めませんでした。作者 作者" }),
       ).toBeTruthy();
       expect(container.querySelector("img")).toBeNull();
       expect(container.querySelector(".cover-shimmer")).toBeNull();
@@ -33,7 +33,11 @@ describe("CoverImage accessibility contract", () => {
   it("keeps the book base decorative and preserves the cover fallback inside a button", () => {
     const { container } = render(
       <button type="button">
-        <BookCover coverUrl="https://example.com/cover.jpg" creators={["作者"]} title="作品" />
+        <BookCover
+          coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg"
+          creators={["作者"]}
+          title="作品"
+        />
       </button>,
     );
     const cover = screen.getByRole("img", { name: "作品 表紙" });
@@ -43,13 +47,15 @@ describe("CoverImage accessibility contract", () => {
     fireEvent.error(cover);
     expect(cover.getAttribute("src")).toContain("_ex=200x200");
     fireEvent.error(cover);
-    expect(screen.getByRole("img", { name: "作品の表紙画像はありません。作者 作者" })).toBeTruthy();
+    expect(
+      screen.getByRole("img", { name: "作品の表紙を読み込めませんでした。作者 作者" }),
+    ).toBeTruthy();
     expect(container.querySelector(".book-cover .cover-image")?.tagName).toBe("SPAN");
   });
 
   it("keeps the hero backdrop on the 200px fallback and removes a broken fallback", () => {
     const { container } = render(
-      <HeroBackdrop coverUrl="https://example.com/cover.jpg?_ex=600x600">
+      <HeroBackdrop coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg?_ex=600x600">
         <span>content</span>
       </HeroBackdrop>,
     );
@@ -67,7 +73,11 @@ describe("CoverImage accessibility contract", () => {
 
   it("keeps informative covers named by default", () => {
     const { container } = render(
-      <CoverImage coverUrl="https://example.com/cover.jpg" creators={["作者"]} title="作品" />,
+      <CoverImage
+        coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg"
+        creators={["作者"]}
+        title="作品"
+      />,
     );
 
     expect(container.querySelector("img")?.getAttribute("alt")).toBe("作品 表紙");
@@ -84,7 +94,7 @@ describe("CoverImage accessibility contract", () => {
   ] as const)("renders %s at %d x %d with %s", (fit, width, height, expectedFit) => {
     const { container } = render(
       <CoverImage
-        coverUrl="https://example.com/cover.jpg"
+        coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg"
         creators={["作者"]}
         fit={fit}
         title="作品"
@@ -105,7 +115,11 @@ describe("CoverImage accessibility contract", () => {
   it("keeps the standard cover root valid inside native buttons", () => {
     const actual = render(
       <button type="button">
-        <CoverImage coverUrl="https://example.com/cover.jpg" creators={["作者"]} title="作品" />
+        <CoverImage
+          coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg"
+          creators={["作者"]}
+          title="作品"
+        />
       </button>,
     );
     expect(actual.container.querySelector(".cover-image")?.tagName).toBe("SPAN");
@@ -179,7 +193,11 @@ describe("CoverImage accessibility contract", () => {
 
   it("keeps the pending cover named while its shared loading layer stays decorative", () => {
     const { container } = render(
-      <CoverImage coverUrl="https://example.com/cover.jpg" creators={["作者"]} title="作品" />,
+      <CoverImage
+        coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg"
+        creators={["作者"]}
+        title="作品"
+      />,
     );
     const image = container.querySelector<HTMLImageElement>(".cover-image__image");
     const artwork = container.querySelector(".cover-image__artwork");
@@ -202,7 +220,7 @@ describe("CoverImage accessibility contract", () => {
       const onSettled = vi.fn();
       const { container } = render(
         <CoverImage
-          coverUrl="https://example.com/cover.jpg"
+          coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg"
           creators={["作者"]}
           onSettled={onSettled}
           title="作品"
@@ -230,7 +248,7 @@ describe("CoverImage accessibility contract", () => {
   it("can match the frame to the source ratio without cropping", () => {
     const { container } = render(
       <CoverImage
-        coverUrl="https://example.com/cover.jpg"
+        coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg"
         creators={["作者"]}
         matchSourceAspectRatio
         title="作品"
@@ -282,7 +300,7 @@ describe("CoverImage accessibility contract", () => {
     const fallbackSettled = vi.fn();
     const fallback = render(
       <CoverImage
-        coverUrl="https://example.com/fallback.jpg"
+        coverUrl="https://thumbnail.image.rakuten.co.jp/fallback.jpg"
         creators={["作者"]}
         onSettled={fallbackSettled}
         requestedSize={400}
@@ -302,7 +320,7 @@ describe("CoverImage accessibility contract", () => {
     const terminalSettled = vi.fn();
     const terminal = render(
       <CoverImage
-        coverUrl="https://example.com/terminal.jpg"
+        coverUrl="https://thumbnail.image.rakuten.co.jp/terminal.jpg"
         creators={["作者"]}
         onSettled={terminalSettled}
         requestedSize={400}
@@ -319,10 +337,28 @@ describe("CoverImage accessibility contract", () => {
     expect(terminalSettled).toHaveBeenCalledOnce();
   });
 
+  it("sizes only Rakuten thumbnails and leaves a publisher's image URL as it is", () => {
+    const { container } = render(
+      <CoverImage
+        coverUrl="https://dvs-cover.kodansha.co.jp/0000000000/cover.jpg"
+        creators={["作者"]}
+        requestedSize={400}
+        title="出版社の表紙"
+      />,
+    );
+    const image = container.querySelector<HTMLImageElement>(".cover-image__image");
+    expect(image?.getAttribute("src")).toBe(
+      "https://dvs-cover.kodansha.co.jp/0000000000/cover.jpg",
+    );
+    // No smaller copy to fall back to: one failure settles on the placeholder.
+    fireEvent.error(image!);
+    expect(container.querySelector(".cover-image--placeholder")).toBeTruthy();
+  });
+
   it("removes decorative images and placeholders from the accessibility tree", () => {
     const actual = render(
       <CoverImage
-        coverUrl="https://example.com/cover.jpg"
+        coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg"
         creators={["作者"]}
         decorative
         title="作品"
@@ -342,7 +378,7 @@ describe("CoverImage accessibility contract", () => {
   it("keeps hero blur and foreground on the same source through the 600 to 200 fallback", () => {
     const { container } = render(
       <CoverImage
-        coverUrl="https://example.com/cover.jpg?foo=bar&_ex=400x400"
+        coverUrl="https://thumbnail.image.rakuten.co.jp/cover.jpg?foo=bar&_ex=400x400"
         creators={["作者"]}
         requestedSize={600}
         title="作品"

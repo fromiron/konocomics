@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { useCallback, type ComponentProps, type ReactNode } from "react";
 
@@ -12,7 +13,7 @@ export type StageCardProps = Readonly<{
   workId: string;
   title: string;
   creators: readonly string[];
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   /** Accessible name of the cover link to the work's detail page. */
   coverLinkLabel: string;
   priority?: boolean;
@@ -80,7 +81,7 @@ export function StageCard({
           {title}
         </h3>
         {meta === undefined ? null : (
-          <div className="stage-card__meta flex min-w-0 shrink-0 flex-nowrap items-baseline gap-[var(--space-1)] overflow-hidden pt-[var(--space-1)] text-[length:var(--text-caption-size)] text-text-muted">
+          <div className="stage-card__meta flex min-w-0 shrink-0 flex-nowrap items-baseline gap-[var(--space-3)] overflow-hidden pt-[var(--space-1)] text-[length:var(--text-caption-size)] text-text-muted">
             {meta}
           </div>
         )}

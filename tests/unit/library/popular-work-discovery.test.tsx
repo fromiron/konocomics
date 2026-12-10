@@ -139,7 +139,7 @@ describe("popular work discovery", () => {
     const saved = await persistence.getExternalWorks();
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({
-      title: external.title,
+      title: "固有の新しい漫画",
       isbnSamples: [external.isbn],
       record: { readingState: "planned" },
     });

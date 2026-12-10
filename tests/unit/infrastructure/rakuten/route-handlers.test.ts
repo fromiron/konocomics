@@ -186,6 +186,29 @@ describe("Rakuten Route Handlers", () => {
     expect(payload.listing).not.toHaveProperty("availability");
   });
 
+  it("drops Rakuten's NO IMAGE picture so the book reads as having no cover", async () => {
+    enableCredentials();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({
+          items: [
+            {
+              ...upstreamItem(),
+              largeImageUrl:
+                "https://thumbnail.image.rakuten.co.jp/@0_mall/book/cabinet/noimage_01.gif?_ex=200x200",
+            },
+          ],
+        }),
+      ),
+    );
+
+    const response = await getItem(new Request(`http://localhost/api/rakuten/item?isbn=${ISBN}`));
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as { listing: Record<string, unknown> };
+    expect(payload.listing).not.toHaveProperty("imageUrl");
+  });
+
   it("selects the exact requested ISBN and rejects mismatched-only provider results", async () => {
     enableCredentials();
     const providerFetch = vi
@@ -234,6 +257,31 @@ describe("Rakuten Route Handlers", () => {
     );
     expect(upstreamFailure.status).toBe(502);
     await expect(upstreamFailure.json()).resolves.toEqual({ error: "provider_unavailable" });
+  });
+
+  it("retries a provider 429 after its Retry-After and paces the requests behind it", async () => {
+    // An early fake clock leaves the module's pacing window behind once real time returns.
+    vi.useFakeTimers({ now: 1_000 });
+    enableCredentials();
+    const sentAt: number[] = [];
+    const providerFetch = vi.fn(async () => {
+      sentAt.push(Date.now());
+      return sentAt.length === 1
+        ? new Response(null, { status: 429, headers: { "Retry-After": "1" } })
+        : Response.json({ items: [upstreamItem(sentAt.length === 2 ? ISBN : OTHER_ISBN)] });
+    });
+    vi.stubGlobal("fetch", providerFetch);
+
+    const first = getItem(new Request(`http://localhost/api/rakuten/item?isbn=${ISBN}`));
+    await vi.advanceTimersByTimeAsync(0);
+    const second = getItem(new Request(`http://localhost/api/rakuten/item?isbn=${OTHER_ISBN}`));
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    expect((await first).status).toBe(200);
+    expect((await second).status).toBe(200);
+    expect(providerFetch).toHaveBeenCalledTimes(3);
+    expect(sentAt[1]! - sentAt[0]!).toBeGreaterThanOrEqual(1_000);
+    expect(sentAt[2]! - sentAt[1]!).toBeGreaterThanOrEqual(1_000);
   });
 
   it("maps a malformed provider payload and an empty item result to 502", async () => {

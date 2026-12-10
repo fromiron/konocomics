@@ -1,7 +1,8 @@
+import { coverUrlOf, type CoverSource } from "@/components/cover/cover-source";
 import { coverSourceForSize } from "@/components/cover/CoverImage";
 
 type CoverBackdropProps = Readonly<{
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   /** Data attributes for the image and scrim, so a caller's tests can find them. */
   imageData?: Readonly<Record<`data-${string}`, string | boolean>>;
   scrimData?: Readonly<Record<`data-${string}`, string | boolean>>;
@@ -13,7 +14,8 @@ type CoverBackdropProps = Readonly<{
  * hides itself and leaves the card surface.
  */
 export function CoverBackdrop({ coverUrl, imageData, scrimData }: CoverBackdropProps) {
-  const source = coverUrl?.trim() ? coverSourceForSize(coverUrl, 400) : "";
+  const url = coverUrlOf(coverUrl)?.trim() ?? "";
+  const source = url === "" ? "" : coverSourceForSize(url, 400);
   if (source === "") return null;
   return (
     <>

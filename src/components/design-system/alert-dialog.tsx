@@ -87,16 +87,26 @@ export function AlertDialogAction({
   busy = false,
   className,
   disabled,
+  focusableWhenDisabled = true,
+  variant = "default",
   ...props
 }: ComponentProps<typeof PrimitiveAlertDialogAction> & { busy?: boolean }) {
   return (
     <PrimitiveAlertDialogAction
       aria-busy={busy || ariaBusy || undefined}
+      focusableWhenDisabled={focusableWhenDisabled}
       className={cn(
-        "touch-target interactive-press min-h-[var(--control-min-size)] min-w-[var(--control-min-size)] transition-[opacity,transform] duration-[var(--motion-duration-feedback)] ease-[var(--motion-ease-direct)] focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-45 active:not-aria-[haspopup]:translate-y-0 active:scale-[0.97] active:bg-accent-active active:duration-[var(--motion-duration-press)] motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent-hover",
+        "touch-target interactive-press min-h-[var(--control-min-size)] min-w-[var(--control-min-size)] transition-[opacity,transform] duration-[var(--motion-duration-feedback)] ease-[var(--motion-ease-direct)] focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 active:not-aria-[haspopup]:translate-y-0 active:scale-[0.97] active:duration-[var(--motion-duration-press)] motion-reduce:active:scale-100",
+        // The accent hover belongs to the default action only; on a danger action it would put
+        // the red label on the accent (about 2:1, audit [11]).
+        variant === "default" &&
+          "active:bg-accent-active [@media(hover:hover)_and_(pointer:fine)]:hover:bg-accent-hover",
+        variant === "destructive" &&
+          "bg-surface-danger-soft text-danger-ink hover:bg-surface-danger-hover active:bg-surface-danger-hover",
         className,
       )}
       disabled={disabled || busy}
+      variant={variant}
       {...props}
     />
   );
@@ -109,7 +119,7 @@ export function AlertDialogCancel({
   return (
     <PrimitiveAlertDialogCancel
       className={cn(
-        "touch-target interactive-press min-h-[var(--control-min-size)] min-w-[var(--control-min-size)] transition-[opacity,transform] duration-[var(--motion-duration-feedback)] ease-[var(--motion-ease-direct)] focus-visible:border-line focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-45 active:not-aria-[haspopup]:translate-y-0 active:scale-[0.97] active:duration-[var(--motion-duration-press)] motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-3",
+        "touch-target interactive-press min-h-[var(--control-min-size)] min-w-[var(--control-min-size)] transition-[opacity,transform] duration-[var(--motion-duration-feedback)] ease-[var(--motion-ease-direct)] focus-visible:border-line focus-visible:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:pointer-events-auto disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 active:not-aria-[haspopup]:translate-y-0 active:scale-[0.97] active:duration-[var(--motion-duration-press)] motion-reduce:active:scale-100 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-3",
         className,
       )}
       {...props}

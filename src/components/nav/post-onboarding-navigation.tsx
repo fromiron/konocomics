@@ -57,7 +57,9 @@ function NavigationLinks({ activePathname, variant }: PostOnboardingNavigationPr
               className={cn(
                 "app-navigation__link relative isolate flex min-h-[var(--control-min-size)] min-w-[var(--control-min-size)] items-center justify-center font-bold transition-[opacity,transform,color] duration-[var(--motion-duration-feedback)] ease-[var(--motion-ease-direct)] active:scale-[0.97] motion-reduce:active:scale-100",
                 variant === "mobile"
-                  ? "h-[var(--mobile-navigation-height)] flex-col gap-0.5 px-[var(--space-1)] pt-[6px] pb-[var(--space-1)] text-[length:var(--text-caption-size)] leading-[1.25]"
+                  ? // A label stays on one line; below 360px the side padding goes so
+                    // 「ライブラリ」 fits its cell at 320px (2026-12-10 audit [59]).
+                    "h-[var(--mobile-navigation-height)] flex-col gap-0.5 px-[var(--space-1)] pt-[6px] pb-[var(--space-1)] text-[length:var(--text-caption-size)] leading-[1.25] whitespace-nowrap max-[359px]:px-0"
                   : "px-[var(--space-4)] text-[length:var(--font-size-14)]",
                 active && "app-navigation__link--active",
               )}

@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { BanIcon, StarIcon, ThumbsDownIcon } from "lucide-react";
 import { useId } from "react";
 
@@ -56,7 +57,7 @@ export function rowCreators(row: LibraryRow) {
   return [];
 }
 
-function rowCoverUrl(row: LibraryRow, catalogCoverUrls: ReadonlyMap<string, string | null>) {
+function rowCoverUrl(row: LibraryRow, catalogCoverUrls: ReadonlyMap<string, CoverSource>) {
   if (row.kind === "external") return row.external.coverUrl;
   return row.kind === "catalog" ? catalogCoverUrls.get(row.id) : undefined;
 }
@@ -80,7 +81,7 @@ export function RowMedia({
   requestedSize = 400,
   row,
 }: Readonly<{
-  catalogCoverUrls: ReadonlyMap<string, string | null>;
+  catalogCoverUrls: ReadonlyMap<string, CoverSource>;
   className?: string;
   coverUrl?: string;
   onCoverVisible?(workId: string): void;
@@ -256,7 +257,7 @@ function ProgressDisplay({
 }
 
 type LibraryCardProps = Readonly<{
-  catalogCoverUrls: ReadonlyMap<string, string | null>;
+  catalogCoverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible?(workId: string): void;
   onOpen(opener: HTMLElement, row: LibraryRow): void;
   row: LibraryRow;

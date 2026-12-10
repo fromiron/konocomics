@@ -1,8 +1,10 @@
 "use client";
 
-import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo } from "react";
+import { coverUrlOf } from "@/components/cover/cover-source";
+import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useEffect, useMemo, useState } from "react";
 
+import { Snackbar } from "@/components/layout/snackbar";
 import { BrandWordmark } from "@/components/nav/brand-wordmark";
 import { CatalogFailure } from "@/features/catalog/catalog-provider";
 import { usePersonalProfile } from "@/features/catalog/personal-catalog-provider";
@@ -17,6 +19,7 @@ import type { LandingSample, LandingWork } from "./landing-types";
 import { useSampleReasons } from "./sample-reason";
 import { useLandingVisitorState } from "./visitor-state";
 import type { EntrySource } from "@/lib/route-search";
+import { landingStrings } from "@/lib/strings";
 
 function skipProviderCacheWrite(record: ProviderCacheRecord) {
   return Promise.resolve(record);
@@ -55,6 +58,8 @@ export function LandingFlow({
   const visitor = useLandingVisitorState();
   const reasons = useSampleReasons(sample);
   const [leadExample] = sample.stage;
+  const dataDeleted = useLocation({ select: (location) => location.state.dataDeleted === true });
+  const [deletedNoticeClosed, setDeletedNoticeClosed] = useState(false);
 
   useEffect(() => {
     if (entrySource !== undefined) recordEntrySource(entrySource);
@@ -112,7 +117,7 @@ export function LandingFlow({
 
   return (
     <main
-      className="min-h-dvh overflow-x-clip bg-canvas"
+      className="landing-page min-h-dvh overflow-x-clip bg-canvas"
       data-entry-source={entrySource}
       data-landing-state="introduction"
     >
@@ -143,9 +148,20 @@ export function LandingFlow({
           />
         </div>
         <div className="mt-[var(--space-shelf-group)]">
-          <HomeClosing backdropUrl={coverUrls.get(leadExample.work.id)} visitor={visitor} />
+          <HomeClosing
+            backdropUrl={coverUrlOf(coverUrls.get(leadExample.work.id))}
+            visitor={visitor}
+          />
         </div>
       </div>
+      <Snackbar
+        notice={
+          dataDeleted && !deletedNoticeClosed
+            ? { id: 1, text: landingStrings.dataDeleted, tone: "status" }
+            : undefined
+        }
+        onDismiss={() => setDeletedNoticeClosed(true)}
+      />
     </main>
   );
 }

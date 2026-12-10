@@ -2,7 +2,7 @@
 
 import { Link } from "@tanstack/react-router";
 import { ExternalLinkIcon, LinkIcon, Share2Icon } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Button, buttonClassName } from "@/components/design-system/button";
 import { ChoiceChipCheckbox } from "@/components/design-system/choice-chip";
@@ -77,10 +77,10 @@ export function DnaShareButton({
 
   return (
     <>
+      {/* Always available: while the recommendations are still being prepared, the dialog
+          says so instead of a disabled trigger explained only by a tooltip (audit [54]). */}
       <Button
         className="gap-[var(--space-2)] px-[var(--space-4)] font-bold"
-        disabled={!ready}
-        title={ready ? undefined : tasteStrings.previewLoading}
         onClick={() => setOpen(true)}
         type="button"
         variant="outline"
@@ -89,9 +89,10 @@ export function DnaShareButton({
         {strings.open}
       </Button>
       <Dialog onOpenChange={setOpen} open={open}>
-        {open && ready ? (
+        {open ? (
           <DnaShareDialogBody
             onClose={() => setOpen(false)}
+            ready={ready}
             recommendations={recommendations}
             summary={summary}
             worksById={worksById}
@@ -104,16 +105,19 @@ export function DnaShareButton({
 
 function DnaShareDialogBody({
   onClose,
+  ready,
   recommendations,
   summary,
   worksById,
 }: Readonly<{
   onClose: () => void;
+  ready: boolean;
   recommendations: readonly ShareRecommendationEntry[];
   summary: ShareSummary;
   worksById: ReadonlyMap<string, Work>;
 }>) {
   const titleId = useId();
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const descriptionId = useId();
   const previewHeadingId = useId();
   const linkInputId = useId();
@@ -182,10 +186,17 @@ function DnaShareDialogBody({
       aria-describedby={descriptionId}
       aria-labelledby={titleId}
       className="w-full max-w-[min(60rem,calc(100%-2rem))] p-0 sm:max-w-[min(60rem,calc(100%-2rem))]"
+      // Opening lands on the title, not on the first box of the preview (audit [54]).
+      initialFocus={titleRef}
     >
       <div className="grid gap-[var(--space-5)] p-[var(--space-5)] md:p-[var(--space-7)]">
         <DialogHeader className="grid gap-[var(--space-1)] pe-[var(--space-8)]">
-          <DialogTitle className="text-[length:var(--text-subheading-size)] font-bold" id={titleId}>
+          <DialogTitle
+            className="text-[length:var(--text-subheading-size)] font-bold focus-visible:outline-none"
+            id={titleId}
+            ref={titleRef}
+            tabIndex={-1}
+          >
             {strings.title}
           </DialogTitle>
           <DialogDescription className="text-text-muted" id={descriptionId}>
@@ -193,7 +204,11 @@ function DnaShareDialogBody({
           </DialogDescription>
         </DialogHeader>
 
-        {link === null ? (
+        {!ready ? (
+          <p aria-live="polite" className="text-text-muted">
+            {strings.preparing}
+          </p>
+        ) : link === null ? (
           <div className="grid justify-items-start gap-[var(--space-4)] rounded-[var(--radius-card)] bg-surface-2 p-[var(--space-5)]">
             <p className="text-text">{strings.empty}</p>
             <Link

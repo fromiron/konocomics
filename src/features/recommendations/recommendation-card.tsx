@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { ScanSearchIcon } from "lucide-react";
 
 import { ConfidenceLabel, KnownPublicationMeta } from "@/components/media/recommendation-evidence";
@@ -19,7 +20,7 @@ type RecommendationCardProps = Readonly<{
   planned: boolean;
   busy: boolean;
   priority: boolean;
-  coverUrl?: string | null;
+  coverUrl?: CoverSource;
   /** Absent on carousel clones, which never register as the canonical card. */
   articleRef?: (element: HTMLElement | null) => void;
   onPlanned: () => void;

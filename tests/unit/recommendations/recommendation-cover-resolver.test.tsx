@@ -3,6 +3,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { COVER_LOOKUP_PENDING } from "@/components/cover/cover-source";
 import catalogJson from "@/data/generated/catalog-v1.json";
 import { catalogV1Schema } from "@/domain/catalog/schema";
 import {
@@ -145,7 +146,7 @@ describe("recommendation cover resolver", () => {
     },
   );
 
-  it("returns an unavailable placeholder result after cache and provider failures", async () => {
+  it("reports a failed lookup, not a missing cover, after cache and provider failures", async () => {
     const target = targets[0]!;
     const saveProviderCache = vi.fn();
     const result = await resolveRecommendationCover(target, {
@@ -159,7 +160,7 @@ describe("recommendation cover resolver", () => {
       now: () => NOW,
     });
 
-    expect(result).toMatchObject({ coverUrl: null, source: "unavailable" });
+    expect(result).toMatchObject({ coverUrl: null, source: "failed" });
     expect(result.itemCaption).toBeUndefined();
     expect(saveProviderCache).not.toHaveBeenCalled();
   });
@@ -201,7 +202,10 @@ describe("recommendation cover resolver", () => {
 
     await waitFor(() => expect(getProviderCache).toHaveBeenCalledOnce());
     expect(getProviderCache).toHaveBeenCalledWith(visibleTargets[0]!.isbn);
-    expect(result.current.coverUrls.size).toBe(0);
+    // Every target reads as a pending lookup until its own lookup settles.
+    visibleTargets.forEach((target) =>
+      expect(result.current.coverUrls.get(target.workId)).toBe(COVER_LOOKUP_PENDING),
+    );
 
     act(() => {
       visibleTargets.slice(1).forEach((target) => result.current.requestCover(target.workId));
@@ -214,8 +218,8 @@ describe("recommendation cover resolver", () => {
       caches.get(outOfOrderTarget.isbn)!.resolve(cacheFor(outOfOrderTarget, { image: false })),
     );
     await waitFor(() => expect(getProviderCache).toHaveBeenCalledTimes(5));
-    await waitFor(() => expect(result.current.coverUrls.has(outOfOrderTarget.workId)).toBe(true));
-    expect(result.current.coverUrls.has(visibleTargets[0]!.workId)).toBe(false);
+    await waitFor(() => expect(result.current.coverUrls.get(outOfOrderTarget.workId)).toBeNull());
+    expect(result.current.coverUrls.get(visibleTargets[0]!.workId)).toBe(COVER_LOOKUP_PENDING);
     expect(maximumActive).toBe(4);
 
     act(() => caches.get(visibleTargets[0]!.isbn)!.resolve(cacheFor(visibleTargets[0]!)));
@@ -259,7 +263,11 @@ describe("recommendation cover resolver", () => {
       { initialProps: { visibleTargets: initial } },
     );
     act(() => result.current.requestCover(initial[1]!.workId));
-    await waitFor(() => expect(result.current.coverUrls.size).toBe(2));
+    await waitFor(() =>
+      initial.forEach((target) =>
+        expect(result.current.coverUrls.get(target.workId)).toContain(target.workId),
+      ),
+    );
     const survivorUrl = result.current.coverUrls.get(initial[1]!.workId);
     act(() => result.current.requestCover(targets[2]!.workId));
     getProviderCache.mockClear();

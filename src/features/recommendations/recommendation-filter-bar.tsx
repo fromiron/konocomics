@@ -5,7 +5,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/design-system/nat
 import { GENRE_TAGS } from "@/domain/catalog/constants";
 import type { GenreTag } from "@/domain/catalog/types";
 import type { RecommendationPolicies } from "@/domain/profile/types";
-import { explanationLexicon, recommendationStrings } from "@/lib/strings";
+import { onboardingStrings, recommendationStrings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
 export const visiblePolicyKeys = ["preferCompleted", "preferHidden", "preferVerified"] as const;
@@ -60,8 +60,9 @@ export function RecommendationFilterBar({
               {recommendationStrings.filters.allGenres}
             </NativeSelectOption>
             {GENRE_TAGS.map((tag) => (
+              // The same short genre names as the card chips (「恋愛」, not 「恋愛要素」; audit [56]).
               <NativeSelectOption key={tag} value={tag}>
-                {explanationLexicon.factorLabels[tag]}
+                {onboardingStrings.step1.genreLabels[tag]}
               </NativeSelectOption>
             ))}
           </NativeSelect>

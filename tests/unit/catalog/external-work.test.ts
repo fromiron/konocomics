@@ -10,7 +10,11 @@ import {
   parseExternalWorkDetailQuery,
   parseExternalWorkId,
 } from "@/domain/catalog/external-work";
-import { normalizeExternalCreatorV1, normalizeExternalTitleV1 } from "@/domain/catalog/normalize";
+import {
+  normalizeExternalCreatorV1,
+  normalizeExternalTitleV1,
+  stripDisplayVolumeSuffix,
+} from "@/domain/catalog/normalize";
 import { createPlannedExternalWorkRecord, hasValidExternalWorkIdentity } from "@/infrastructure/db";
 import type { RakutenBookItem } from "@/infrastructure/rakuten";
 
@@ -153,6 +157,17 @@ describe("external detail URL", () => {
 });
 
 describe("external record creation", () => {
+  it("names the work, not the listed volume, and keeps digits that belong to the title", () => {
+    expect(stripDisplayVolumeSuffix("クッキングパパ（180）")).toBe("クッキングパパ");
+    expect(stripDisplayVolumeSuffix("20世紀少年 1")).toBe("20世紀少年");
+    expect(stripDisplayVolumeSuffix("ONE PIECE 第100巻")).toBe("ONE PIECE");
+    expect(stripDisplayVolumeSuffix("サイボーグ009")).toBe("サイボーグ009");
+    expect(stripDisplayVolumeSuffix("（12）")).toBe("（12）");
+    expect(createExternalWorkNormalizedKeyV1("クッキングパパ（179）", "うえやまとち")).toBe(
+      createExternalWorkNormalizedKeyV1("クッキングパパ（180）", "うえやまとち"),
+    );
+  });
+
   it("creates a minimal planned record using only stable identity inputs", async () => {
     const record = await createPlannedExternalWorkRecord(
       createRakutenItem(),
@@ -162,7 +177,7 @@ describe("external record creation", () => {
     expect(record).toEqual({
       id: EXTERNAL_ID,
       normalizedKey: '["きんぐだむ","原 泰久"]',
-      title: "キングダム 1",
+      title: "キングダム",
       creators: ["原 泰久"],
       isbnSamples: ["9784091855312"],
       coverUrl: "https://thumbnail.image.rakuten.co.jp/external.jpg",
@@ -216,7 +231,8 @@ describe("external record creation", () => {
     expect(laterVolume).toMatchObject({
       id: first.id,
       normalizedKey: first.normalizedKey,
-      title: "キングダム 新装版 2巻",
+      // The listed volume is dropped from the work's name; the edition stays.
+      title: "キングダム 新装版",
       isbnSamples: ["9780306406157"],
       coverUrl: "https://thumbnail.image.rakuten.co.jp/later-volume.jpg",
       record: {

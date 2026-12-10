@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  COVER_LOOKUP_FAILED,
+  COVER_LOOKUP_PENDING,
+  type CoverSource,
+} from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { GenreChips } from "@/components/media/genre-chips";
 import { DetailBackLink } from "@/components/nav/detail-back-link";
@@ -38,7 +43,10 @@ import type { WorkDetailAsset } from "./detail-asset";
 import { useContrastShelf } from "./use-contrast-shelf";
 import { scoreWorkCompatibility } from "@/domain/recommendation/rank";
 import type { RecommendationInput } from "@/domain/recommendation/types";
-import { WorkDetailShell } from "@/features/work-detail/work-detail-shell";
+import {
+  WorkDetailShell,
+  detailTitleSizeClassName,
+} from "@/features/work-detail/work-detail-shell";
 import { SameAuthorSection } from "@/features/work-detail/same-author-banner";
 import { ShareButton } from "@/features/work-detail/share-button";
 import { WorkTraits } from "@/features/work-detail/work-traits";
@@ -60,6 +68,7 @@ import {
   type ProviderCacheRecord,
 } from "@/infrastructure/db";
 import { explanationFactorLabel } from "@/lib/explanation-labels";
+import { refocusIfLost } from "@/lib/focus";
 import {
   buildRakutenBooksSearchUrl,
   createProviderCacheRecord,
@@ -268,10 +277,13 @@ type WorkStateControlsProps = Readonly<{
   removeMinimalPlannedUserWork(workId: string): Promise<RemovalResult>;
   removeUserWorkIfUnchanged(workId: string, expectedUpdatedAt: string): Promise<RemovalResult>;
   saveUserWork(record: UserWorkRecord, expectedUpdatedAt?: string | null): Promise<UserWorkRecord>;
+  /** Reports an outcome to the page's single snackbar. */
+  onNotice(notice: StateNotice): void;
 }>;
 
 function WorkStateControls({
   addUserWorkIfAbsent,
+  onNotice,
   record,
   recordsReady,
   removeMinimalPlannedUserWork,
@@ -281,14 +293,8 @@ function WorkStateControls({
   workId,
 }: WorkStateControlsProps) {
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<SnackbarNotice | undefined>();
-  const noticeSequence = useRef(0);
   const actionInFlight = useRef(false);
   const minimalPlanned = isMinimalPlannedRecord(record);
-
-  const dismissNotice = useCallback((id: number) => {
-    setNotice((current) => (current?.id === id ? undefined : current));
-  }, []);
 
   // Serializes one mutation at a time. Controls keep their look while saving and the outcome
   // replaces the snackbar in place, so quick successive taps do not flash or reflow the page.
@@ -311,8 +317,7 @@ function WorkStateControls({
       actionInFlight.current = false;
       setBusy(false);
     }
-    noticeSequence.current += 1;
-    setNotice({ ...next, id: noticeSequence.current });
+    onNotice(next);
   };
 
   const saveReadingState = (readingState: ReadingState) =>
@@ -480,7 +485,7 @@ function WorkStateControls({
             ? "border-accent bg-accent-soft text-accent-ink"
             : "border-line bg-surface-1 text-text-muted hover:bg-surface-2 hover:text-text-strong"
         }`}
-        disabled={busy}
+        aria-disabled={busy || undefined}
         data-reading-state={state}
         onClick={() => handleStateSelect(state)}
         type="button"
@@ -528,10 +533,11 @@ function WorkStateControls({
                   ? "border-accent bg-accent-soft text-accent-ink"
                   : "border-line bg-surface-1 text-text hover:bg-surface-2 hover:text-text-strong"
               }${bookmarkStamping ? " confirm-stamp" : ""}`}
-              disabled={busy}
+              aria-disabled={busy || undefined}
               data-reading-state="planned"
               data-slot="work-bookmark"
               onClick={() => {
+                if (busy) return;
                 bookmarkMarkPressed();
                 handleStateSelect("planned");
               }}
@@ -557,7 +563,7 @@ function WorkStateControls({
                   ? "border-accent bg-accent-soft text-accent-ink"
                   : "border-line bg-surface-1 text-text-muted hover:bg-surface-2 hover:text-text-strong"
               }`}
-              disabled={busy}
+              aria-disabled={busy || undefined}
               data-reading-state="hidden"
               onClick={() => handleStateSelect("hidden")}
               type="button"
@@ -609,9 +615,13 @@ function WorkStateControls({
                 disabled={busy}
                 variant="ghost"
                 className="justify-self-start"
-                onClick={() =>
-                  void clearRecord(workDetailStrings.state.options[record.readingState])
-                }
+                onClick={() => {
+                  // The button leaves with the record; the keyboard stays on the state row.
+                  refocusIfLost(() =>
+                    document.querySelector<HTMLElement>("[data-slot='work-bookmark']"),
+                  );
+                  void clearRecord(workDetailStrings.state.options[record.readingState]);
+                }}
               >
                 {workDetailStrings.state.removeRecord}
               </Button>
@@ -627,7 +637,6 @@ function WorkStateControls({
           ) : null}
         </>
       )}
-      <Snackbar notice={notice} onDismiss={dismissNotice} />
     </section>
   );
 }
@@ -720,8 +729,12 @@ function CompatibilitySummary({
         </ReasonBubble>
       )}
       {explanation.caution === undefined ? null : (
-        <div className="grid gap-[var(--space-1)] rounded-r-[var(--radius-card)] border-l-2 border-warn bg-warn/10 px-[var(--space-4)] py-[var(--space-3)]">
-          <h3 className="text-[length:var(--text-caption-size)] font-bold text-warn">
+        // An opaque face: the translucent tint let a bright cover backdrop through and dropped the
+        // 12px label under 4.5:1 on some works (2026-12-10 audit [57]).
+        <div className="grid gap-[var(--space-1)] rounded-r-[var(--radius-card)] border-l-2 border-warn bg-surface-danger-soft px-[var(--space-4)] py-[var(--space-3)]">
+          {/* On the danger surface a label takes --danger-ink: --warn measured 4.41:1 on some
+              works (2026-12-10 audit [57]). */}
+          <h3 className="text-[length:var(--text-caption-size)] font-bold text-danger-ink">
             {workDetailStrings.compatibility.caution}
           </h3>
           <p className="text-[length:var(--font-size-14)]">{explanation.caution.text}</p>
@@ -742,13 +755,38 @@ function CompatibilitySection({
   catalog,
   coverUrls,
   onCoverVisible,
+  recordedDisliked,
   state,
 }: Readonly<{
   catalog: CatalogV1;
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible(workId: string): void;
+  /** The reader rated this work 「いまいち」: their own record answers before any pitch. */
+  recordedDisliked: boolean;
   state: CompatibilityState;
 }>) {
+  // 「合いそうな理由」 for a work the reader already said they disliked contradicts their record
+  // (2026-12-10 audit [57]); the section says what the record is instead.
+  if (recordedDisliked && state.kind !== "noProfile") {
+    return (
+      <section
+        aria-labelledby="work-compatibility-heading"
+        className="grid gap-[var(--space-2)]"
+        data-slot="work-compatibility"
+        data-state="recorded-disliked"
+      >
+        <SectionHeading
+          className="mb-0"
+          compact
+          id="work-compatibility-heading"
+          title={workDetailStrings.compatibility.heading}
+        />
+        <p className="rounded-[var(--radius-card)] bg-surface-1 px-[var(--space-5)] py-[var(--space-4)] text-[length:var(--font-size-14)] text-text">
+          {workDetailStrings.compatibility.recordedDisliked}
+        </p>
+      </section>
+    );
+  }
   if (state.kind === "noProfile") {
     return (
       <section
@@ -883,6 +921,21 @@ export function WorkDetailFlow({
   } = usePersistence();
   const isbn = representativeVolume?.isbn ?? null;
   const [providerAttempt, setProviderAttempt] = useState(0);
+  // One snackbar for the page: reading-state outcomes and share results replace each other in
+  // place instead of stacking over 「元に戻す」 (2026-12-10 audit [14]).
+  const [notice, setNotice] = useState<SnackbarNotice | undefined>();
+  const noticeSequence = useRef(0);
+  const showNotice = useCallback((next: StateNotice) => {
+    noticeSequence.current += 1;
+    setNotice({ ...next, id: noticeSequence.current });
+  }, []);
+  const dismissNotice = useCallback((id: number) => {
+    setNotice((current) => (current?.id === id ? undefined : current));
+  }, []);
+  // A retry keeps its button (busy) until the answer; on success the keyboard moves to the shop
+  // link the answer just updated, instead of dropping with the button.
+  const [retriedProviderAttempt, setRetriedProviderAttempt] = useState<number | null>(null);
+  const providerLinkRef = useRef<HTMLAnchorElement>(null);
   const [providerLoad, setProviderLoad] = useState<ProviderLoadState>({
     isbn,
     phase: isbn === null ? "error" : "loading",
@@ -1073,14 +1126,28 @@ export function WorkDetailFlow({
       ? providerLoad
       : { isbn, phase: isbn === null ? "error" : "loading", cache: null };
   const metadata = visibleProvider.cache?.metadata ?? null;
+  const providerPhase = visibleProvider.phase;
+  const providerRetrying =
+    retriedProviderAttempt === providerAttempt && providerPhase === "loading";
+  useEffect(() => {
+    if (retriedProviderAttempt !== providerAttempt || providerPhase !== "ready") return;
+    return refocusIfLost(() => providerLinkRef.current);
+  }, [providerAttempt, providerPhase, retriedProviderAttempt]);
   const bookMetadata = resolveWorkBookMetadata(work, representativeVolume, metadata);
   const commercial = visibleProvider.cache?.commercial ?? null;
   const directUrl =
     metadata?.affiliateUrl ?? metadata?.itemUrl ?? visibleProvider.cache?.fallbackItemUrl;
   const providerHref = directUrl ?? buildRakutenBooksSearchUrl(work.title);
   const isDirectProviderLink = directUrl !== undefined;
-  const heroCoverUrl =
-    bookMetadata.imageUrl === undefined ? null : coverSourceForSize(bookMetadata.imageUrl, 600);
+  // While the provider still answers, the hero shows a loading cover, not a missing one (04 §4.3).
+  const heroCoverUrl: CoverSource =
+    bookMetadata.imageUrl !== undefined
+      ? coverSourceForSize(bookMetadata.imageUrl, 600)
+      : visibleProvider.phase === "loading"
+        ? COVER_LOOKUP_PENDING
+        : visibleProvider.phase === "error" && isbn !== null
+          ? COVER_LOOKUP_FAILED
+          : null;
   const statusLabel =
     work.status === "unknown" ? undefined : recommendationStrings.workStatus[work.status];
   const metaItems: WorkMetaItem[] = [
@@ -1153,7 +1220,9 @@ export function WorkDetailFlow({
           title={work.title}
         >
           <header className="grid gap-[var(--space-2)]">
-            <h1 className="font-display text-[length:var(--font-size-28)] leading-[var(--line-height-heading)] [overflow-wrap:anywhere] text-text-strong">
+            <h1
+              className={`font-display ${detailTitleSizeClassName(work.title)} leading-[var(--line-height-heading)] [overflow-wrap:anywhere] text-text-strong`}
+            >
               {work.title}
             </h1>
             <p className="text-[length:var(--font-size-14)] text-text-muted">
@@ -1172,6 +1241,7 @@ export function WorkDetailFlow({
             catalog={catalog}
             coverUrls={coverUrls}
             onCoverVisible={requestCover}
+            recordedDisliked={currentRecord?.reaction === "disliked"}
             state={compatibility}
           />
           {personalError ? (
@@ -1187,6 +1257,7 @@ export function WorkDetailFlow({
           ) : null}
           <WorkStateControls
             addUserWorkIfAbsent={addUserWorkIfAbsent}
+            onNotice={showNotice}
             record={currentRecord}
             recordsReady={userWorks !== undefined}
             removeMinimalPlannedUserWork={removeMinimalPlannedUserWork}
@@ -1213,6 +1284,7 @@ export function WorkDetailFlow({
                   variant: "outline",
                 })}
                 href={providerHref}
+                ref={providerLinkRef}
                 rel="noreferrer"
                 target="_blank"
               >
@@ -1223,7 +1295,7 @@ export function WorkDetailFlow({
                   （{workDetailStrings.provider.newTab}）
                 </span>
               </a>
-              <ShareButton title={work.title} />
+              <ShareButton onNotice={showNotice} title={work.title} />
             </div>
             <div className="flex flex-wrap gap-x-[var(--space-3)] gap-y-[var(--space-1)] text-[length:var(--text-caption-size)] text-text-muted">
               <p>
@@ -1243,10 +1315,18 @@ export function WorkDetailFlow({
               >
                 {workDetailStrings.provider.loading}
               </p>
-            ) : visibleProvider.phase === "error" && isbn !== null ? (
+            ) : null}
+            {visibleProvider.phase === "error" && isbn !== null ? (
+              <p className="text-[length:var(--text-caption-size)] text-text-muted" role="status">
+                {workDetailStrings.provider.unavailable}
+              </p>
+            ) : null}
+            {(visibleProvider.phase === "error" || providerRetrying) && isbn !== null ? (
               <Button
+                busy={visibleProvider.phase === "loading"}
                 className="w-fit"
                 onClick={() => {
+                  setRetriedProviderAttempt(providerAttempt + 1);
                   setProviderLoad((current) => ({ ...current, phase: "loading" }));
                   setProviderAttempt((current) => current + 1);
                 }}
@@ -1337,12 +1417,13 @@ export function WorkDetailFlow({
                 aria-labelledby="work-book-info-heading"
                 className="grid gap-[var(--space-3)]"
               >
-                <h2
-                  className="text-[length:var(--font-size-16)] font-bold text-text-strong"
+                {/* The same section heading as 「あらすじ」 beside it (2026-12-10 audit [57]). */}
+                <SectionHeading
+                  className="mb-0"
+                  compact
                   id="work-book-info-heading"
-                >
-                  {workDetailStrings.metadata.bookHeading(representativeVolume?.volumeNumber)}
-                </h2>
+                  title={workDetailStrings.metadata.bookHeading(representativeVolume?.volumeNumber)}
+                />
                 <dl className="m-0 flex flex-wrap gap-x-[var(--space-6)] gap-y-[var(--space-3)] p-0 [&>div]:grid [&>div]:gap-[var(--space-content-tight)] [&_dd]:m-0 [&_dd]:text-text [&_dt]:text-[length:var(--text-caption-size)] [&_dt]:text-text-muted">
                   {bookMetadata.salesDate === undefined ? null : (
                     <div>
@@ -1396,24 +1477,8 @@ export function WorkDetailFlow({
             />
           </div>
         )}
-        {contrastError ? (
-          <Notice tone="warn">
-            {catalogStrings.loadError}{" "}
-            <Button onClick={retryContrast} variant="ghost">
-              {catalogStrings.retry}
-            </Button>
-          </Notice>
-        ) : null}
-        {nearbyWorks.length === 0 && contrastingWorks.length === 0 ? null : (
+        {nearbyWorks.length === 0 && contrastingWorks.length === 0 && !contrastError ? null : (
           <div className="mx-auto grid w-full max-w-[var(--layout-width-media)] gap-[var(--space-shelf)] px-[var(--layout-page-padding)] pt-[var(--space-section)]">
-            {contrastError ? (
-              <Notice tone="warn">
-                {catalogStrings.loadError}{" "}
-                <Button onClick={retryContrast} variant="ghost">
-                  {catalogStrings.retry}
-                </Button>
-              </Notice>
-            ) : null}
             {nearbyWorks.length === 0 ? null : (
               <RankingShelf
                 compactHeading
@@ -1456,14 +1521,25 @@ export function WorkDetailFlow({
                 })}
               </RankingShelf>
             )}
-            <WorkContrastSection
-              coverUrls={coverUrls}
-              entries={contrastingWorks}
-              onCoverVisible={requestCover}
-            />
+            {/* One notice, in the contrast shelf's own place, naming what failed (audit [21]). */}
+            {contrastError ? (
+              <Notice tone="warn">
+                {workDetailStrings.contrast.loadError}{" "}
+                <Button onClick={retryContrast} variant="ghost">
+                  {catalogStrings.retry}
+                </Button>
+              </Notice>
+            ) : (
+              <WorkContrastSection
+                coverUrls={coverUrls}
+                entries={contrastingWorks}
+                onCoverVisible={requestCover}
+              />
+            )}
           </div>
         )}
       </main>
+      <Snackbar notice={notice} onDismiss={dismissNotice} />
     </>
   );
 }

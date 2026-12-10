@@ -4,6 +4,7 @@ import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/design-system/button";
+import { refocusIfLost } from "@/lib/focus";
 import { settingsStrings } from "@/lib/strings";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +13,12 @@ import { SettingsRow } from "./settings-panel";
 type PersistState = "unknown" | "persisted" | "not-persisted" | "denied";
 
 const megabytes = new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 1 });
+
+/** A few records weigh less than 0.05 MB; say 「0.1 MB未満」 rather than 「約0 MB」. */
+function formatUsage(bytes: number) {
+  const value = bytes / 1024 / 1024;
+  return value < 0.05 ? null : megabytes.format(value);
+}
 
 function storageManager(): StorageManager | undefined {
   return typeof navigator === "undefined" ? undefined : navigator.storage;
@@ -61,6 +68,8 @@ export function StorageStatus({
   const requestPersistence = async () => {
     const storage = storageManager();
     if (storage?.persist === undefined || requesting) return;
+    // Granted, the button leaves; the keyboard moves to the protection status that replaced it.
+    refocusIfLost(() => document.getElementById("settings-storage-protection"));
     setRequesting(true);
     try {
       setPersistState((await storage.persist()) ? "persisted" : "denied");
@@ -106,13 +115,19 @@ export function StorageStatus({
             {usageBytes === null ? null : (
               <>
                 <span aria-hidden="true"> · </span>
-                {strings.usage(megabytes.format(usageBytes / 1024 / 1024))}
+                <span className="sr-only">、</span>
+                {strings.usage(formatUsage(usageBytes))}
               </>
             )}
           </p>
           {usageBytes === null ? null : <p>{strings.usageHelp}</p>}
           <p>{strings.limits}</p>
-          <p className="flex items-start gap-[var(--space-content)]" role="status">
+          <p
+            className="flex items-start gap-[var(--space-content)] outline-none"
+            id="settings-storage-protection"
+            role="status"
+            tabIndex={-1}
+          >
             {protectionMessage === null ? null : (
               <>
                 <ProtectionIcon

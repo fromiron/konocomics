@@ -253,6 +253,20 @@ describe("Export v1 file contract", () => {
     ).rejects.toMatchObject({ code: "invalid-format" });
   });
 
+  it("names the file part and list position of a rejected value for the settings message", async () => {
+    const file = await exportFile();
+    const userWorks = [...file.userWorks, { ...file.userWorks[0]!, readingState: "finished" }];
+    await expect(
+      inspectExportFileV1({ ...file, userWorks }, CURRENT_CATALOG),
+    ).rejects.toMatchObject({
+      code: "invalid-format",
+      issues: [{ section: "userWorks", index: userWorks.length - 1 }],
+    });
+    await expect(
+      inspectExportFileV1({ ...file, exportedAt: "yesterday" }, CURRENT_CATALOG),
+    ).rejects.toMatchObject({ code: "invalid-format", issues: [{ section: "file", index: null }] });
+  });
+
   it("preserves current-catalog-outside records and reports only a catalog warning", async () => {
     const outsideRecord: UserWorkRecord = {
       workId: "removed-from-current-catalog",

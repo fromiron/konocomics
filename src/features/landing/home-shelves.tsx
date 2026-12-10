@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { lazy, Suspense, useId, useState } from "react";
 
 import { ExpandPanel, PanelReason } from "@/components/media/expand-panel";
@@ -28,7 +29,7 @@ const QuickPreviewDialog = lazy(async () => {
 });
 
 type ShelfProps = Readonly<{
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   onCoverVisible(workId: string): void;
 }>;
 
@@ -67,6 +68,7 @@ export function HomeSampleLens({ coverUrls, onCoverVisible, reasons, sample }: S
         controlsPlacement="overlay"
         onPageChange={expandShelf.close}
         title={recommendationStrings.lensShelves.anchor.title(anchorTitle)}
+        keepPositionSpace
         trackClassName={cn("!pb-[var(--space-1)]", EXPAND_SHELF_TRACK_CLASSNAME)}
       >
         {sample.lens.items.map(({ caption, work }) => (

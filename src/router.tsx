@@ -27,4 +27,14 @@ declare module "@tanstack/react-router" {
   interface Register {
     router: ReturnType<typeof getRouter>;
   }
+  interface HistoryState {
+    /** Set when a page that needs a profile sent the visitor to onboarding (audit [42]). */
+    profileRequired?: boolean;
+    /** The external work an external detail page just removed, said on the library (audit [58]). */
+    removedTitle?: string;
+    /** Set when the settings page deleted all data and sent the visitor to the landing (audit [59]). */
+    dataDeleted?: boolean;
+    /** Onboarding pushed its STEP 2 as a history entry, so Back returns to STEP 1 (audit [51]). */
+    onboardingStep?: 2;
+  }
 }

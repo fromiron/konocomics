@@ -1,7 +1,9 @@
 import { cn } from "@/lib/utils";
 
+// On an opened shelf card, whose face is already `surface-2`, the tag steps up to `surface-3` so it
+// does not vanish into the card (2026-12-10 audit [56]).
 const chipClassName =
-  "inline-flex shrink-0 items-center rounded-[var(--radius-tag)] bg-surface-2 px-[var(--space-2)] py-[2px] text-[length:var(--font-size-12)] leading-[var(--line-height-body)] whitespace-nowrap text-text";
+  "inline-flex shrink-0 items-center rounded-[var(--radius-tag)] bg-surface-2 px-[var(--space-2)] py-[2px] text-[length:var(--font-size-12)] leading-[var(--line-height-body)] whitespace-nowrap text-text group-data-[expanded=true]/shelf-card:bg-surface-3";
 
 /**
  * Genre and theme labels as rounded tags. They are information, not action: unlike the pressable

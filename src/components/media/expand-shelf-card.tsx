@@ -1,3 +1,4 @@
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { ScanSearchIcon } from "lucide-react";
 import type { ComponentPropsWithoutRef, MouseEventHandler, ReactNode } from "react";
@@ -48,7 +49,7 @@ type ExpandShelfCardProps = Omit<
     workId: string;
     title: string;
     creators: readonly string[];
-    coverUrl?: string | null;
+    coverUrl?: CoverSource;
     onCoverVisible?: () => void;
     priority?: boolean;
     expanded: boolean;

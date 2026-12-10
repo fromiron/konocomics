@@ -8,6 +8,12 @@ import { BrandWordmark } from "@/components/nav/brand-wordmark";
 const LOGO_REVEAL_MARKER = "logoRevealed";
 const LOGO_REVEAL_MARKER_VALUE = "1";
 const SIGNATURE_DURATION_MS = 1_400;
+/**
+ * How long the reveal waits for the display font. A slower font means a slow connection: the
+ * wordmark settles static rather than staying transparent until the font arrives (04 §5.1,
+ * 2026-12-10 audit [31]).
+ */
+const FONT_WAIT_LIMIT_MS = 400;
 /** Reduced motion keeps the reveal as a short opacity entry instead (04 §5.1). */
 const REDUCED_ENTRY_MS = 600;
 
@@ -65,6 +71,7 @@ export function LandingLogoReveal({ staticPresentation = false }: LandingLogoRev
 
     let active = true;
     let signatureTimer: number | undefined;
+    let fontTimer: number | undefined;
     let mediaQuery: MediaQueryList | undefined;
     let listenersAttached = false;
 
@@ -159,9 +166,20 @@ export function LandingLogoReveal({ staticPresentation = false }: LandingLogoRev
         return;
       }
 
-      void fontsReady.then(
-        async () => {
+      const fontsInTime = Promise.race([
+        fontsReady.then(() => true),
+        new Promise<boolean>((resolve) => {
+          fontTimer = window.setTimeout(() => resolve(false), FONT_WAIT_LIMIT_MS);
+        }),
+      ]);
+      void fontsInTime.then(
+        async (inTime) => {
+          window.clearTimeout(fontTimer);
           if (!active || finishedRef.current) return;
+          if (!inTime) {
+            finishSignature();
+            return;
+          }
           try {
             const motionModule = await import("./landing-logo-reveal-motion");
             if (!active || finishedRef.current) return;
@@ -181,6 +199,7 @@ export function LandingLogoReveal({ staticPresentation = false }: LandingLogoRev
     return () => {
       active = false;
       if (signatureTimer !== undefined) window.clearTimeout(signatureTimer);
+      if (fontTimer !== undefined) window.clearTimeout(fontTimer);
       removeListeners();
     };
   }, [staticPresentation]);
@@ -201,13 +220,9 @@ export function LandingLogoReveal({ staticPresentation = false }: LandingLogoRev
       className="landing-logo-reveal group/logo grid justify-items-start gap-[var(--space-content-tight)]"
       data-motion={motion}
       data-phase={phase}
-      {...(reducedEntry
-        ? {
-            "data-reduced-entry": "",
-            "data-reduced-motion": "fade",
-            "data-reduced-motion-enter": "",
-          }
-        : {})}
+      // With reduced motion the two-tone base stays still; only the overlay and the tagline fade
+      // (04 §5.1, 2026-12-10 audit [39]).
+      {...(reducedEntry ? { "data-reduced-entry": "" } : {})}
     >
       {phase === "playing" && MotionRenderer !== null ? <MotionRenderer /> : staticLayers}
     </div>

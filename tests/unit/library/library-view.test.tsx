@@ -310,9 +310,10 @@ describe("LibraryView", () => {
       ),
     ).toEqual([records[1]!.workId, records[0]!.workId]);
     expect(
-      screen.getByRole<HTMLButtonElement>("button", { name: libraryStrings.pagination.next })
-        .disabled,
-    ).toBe(true);
+      screen
+        .getByRole("button", { name: libraryStrings.pagination.next })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 
   it("leaves the footer and mobile-navigation clearance to the app shell", () => {

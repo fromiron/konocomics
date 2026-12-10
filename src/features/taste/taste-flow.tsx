@@ -1,5 +1,6 @@
 "use client";
 
+import type { CoverSource } from "@/components/cover/cover-source";
 import { Link } from "@tanstack/react-router";
 import { ChevronDownIcon, RotateCcwIcon } from "lucide-react";
 import { LazyMotion, domAnimation, m } from "motion/react";
@@ -165,7 +166,7 @@ function AnchorShelf({
 }: Readonly<{
   anchors: Work[];
   animateReveal: boolean;
-  coverUrls: ReadonlyMap<string, string | null>;
+  coverUrls: ReadonlyMap<string, CoverSource>;
   evidence: ReadonlyMap<string, AnchorEvidence>;
   onCoverVisible(workId: string): void;
 }>) {
@@ -179,6 +180,7 @@ function AnchorShelf({
         description={tasteStrings.anchorsDescription(anchors.length)}
         onPageChange={expandShelf.close}
         title={tasteStrings.anchorsHeading}
+        keepPositionSpace
         trackClassName={cn("!pb-[var(--space-1)]", EXPAND_SHELF_TRACK_CLASSNAME)}
       >
         {anchors.map((work) => (
@@ -228,11 +230,14 @@ function AnchorShelf({
       )}
     </div>
   );
+  // The fade starts when the shelf comes into view, not while it is still below the fold on a
+  // phone, where it would finish unseen (2026-12-10 audit [22]).
   return animateReveal ? (
     <m.div
-      animate={{ opacity: 1 }}
       initial={{ opacity: 0 }}
       transition={{ duration: 0.5, ease: [0.2, 0, 0, 1] }}
+      viewport={{ once: true, amount: 0.2 }}
+      whileInView={{ opacity: 1 }}
     >
       {content}
     </m.div>
@@ -382,7 +387,7 @@ function FactorGroup<FactorId extends ExplanationFactorId>({
                 ? tasteStrings.groupAnalysisDetailsLabel(title, open)
                 : tasteStrings.groupDetailsLabel(title, open)
             }
-            className="taste-factor-group__trigger min-h-[var(--control-min-size)] min-w-0 text-left text-[length:var(--font-size-14)] font-bold text-text-strong after:absolute after:inset-0 after:rounded-[var(--radius-control)] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
+            className="taste-factor-group__trigger min-h-[var(--control-min-size)] min-w-[var(--control-min-size)] text-left text-[length:var(--font-size-14)] font-bold text-text-strong after:absolute after:inset-0 after:rounded-[var(--radius-control)] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ring"
             onClick={() => onOpenChange(!open)}
             type="button"
           >
@@ -405,7 +410,9 @@ function FactorGroup<FactorId extends ExplanationFactorId>({
         <span
           className={cn(
             "pointer-events-none col-start-1 row-start-2 w-fit whitespace-nowrap rounded-[var(--radius-pill)] border px-[var(--space-2)] py-[var(--space-1)] text-[length:var(--text-caption-size)] font-medium min-[360px]:col-start-2 min-[360px]:row-start-1 sm:col-start-3",
-            isAnalysisOnly
+            // The accent marks a group the reader changed; the default 「すべて自動」 stays
+            // neutral, so four untouched groups do not all light up (2026-12-10 audit [55]).
+            isAnalysisOnly || !adjustedCount
               ? "border-line bg-surface-2 text-text-muted"
               : "border-accent/25 bg-accent-soft text-accent-ink",
             adjustedCount !== null && adjustedCount > 0 && "font-bold",
@@ -567,7 +574,9 @@ function FactorPanels({
         preferences={summary.genres}
         title={tasteStrings.groups.genre}
       />
-      <p className="text-[length:var(--text-caption-size)] text-text-muted">
+      {/* The note closes the genre group, so it keeps the group's own bottom padding before the
+          next group's divider (audit [55]). */}
+      <p className="pb-[var(--space-4)] text-[length:var(--text-caption-size)] text-text-muted">
         {tasteStrings.genreAnalysisHelp}
       </p>
       <FactorGroup
@@ -1149,7 +1158,7 @@ export function TasteFlow({
               </span>
               <span aria-hidden="true"> · </span>
               <span className="taste-confidence inline-flex items-center gap-[var(--space-2)]">
-                {tasteStrings.confidence}: {tasteStrings.confidenceLabels[confidenceLevel]}
+                {tasteStrings.confidence}：{tasteStrings.confidenceLabels[confidenceLevel]}
                 <span aria-hidden="true" className="inline-flex gap-[var(--space-1)]">
                   {[0, 1, 2].map((index) => (
                     <span
@@ -1168,6 +1177,34 @@ export function TasteFlow({
             </p>
           </section>
         </PageHeader>
+
+        {revealExperience.entry ? (
+          // A full-width bar on every viewport, so the CTA never floats over the axis list. It
+          // follows the header in the DOM, so Tab reaches it before the wheel and the axis list
+          // (2026-12-10 audit [23]); on screen it stays fixed at the bottom.
+          <div className="taste-reveal-cta fixed inset-x-0 bottom-[var(--layout-mobile-navigation-clearance)] z-25 border-t border-line bg-surface-1 px-[var(--layout-page-padding)] py-2.5 md:bottom-0">
+            <div className="mx-auto flex w-full max-w-[calc(var(--layout-width-media)-var(--layout-page-padding)*2)] justify-center md:justify-end">
+              <Link
+                className={buttonClassName({
+                  className:
+                    "pointer-magnet relative isolate min-h-12 w-full max-w-[calc(var(--control-min-size)*11)] px-[var(--space-5)] py-[var(--space-3)] font-bold md:w-80",
+                })}
+                preload={false}
+                ref={revealCtaRef}
+                to="/recommendations"
+              >
+                {tasteStrings.recommendations}
+                <span
+                  aria-hidden="true"
+                  className="cta-star-border"
+                  data-animate={revealExperience.animate ? "true" : undefined}
+                >
+                  <span className="cta-star-border__light" />
+                </span>
+              </Link>
+            </div>
+          </div>
+        ) : null}
 
         <div className="taste-overview" {...revealFadeStep(1)}>
           <DnaWheel
@@ -1251,34 +1288,12 @@ export function TasteFlow({
 
         <RecentFeedbackSummary
           records={catalogRecords}
-          showAddWorksLink={confidenceLevel !== "normal" || revealExperience.entry}
+          // 「精度を上げる」 does not fit a high-confidence DNA (2026-12-10 audit [55]).
+          showAddWorksLink={
+            confidenceLevel !== "high" && (confidenceLevel !== "normal" || revealExperience.entry)
+          }
           worksById={worksById}
         />
-        {revealExperience.entry ? (
-          // A full-width bar on every viewport, so the CTA never floats over the axis list.
-          <div className="taste-reveal-cta fixed inset-x-0 bottom-[var(--layout-mobile-navigation-clearance)] z-25 border-t border-line bg-surface-1 px-[var(--layout-page-padding)] py-2.5 md:bottom-0">
-            <div className="mx-auto flex w-full max-w-[calc(var(--layout-width-media)-var(--layout-page-padding)*2)] justify-center md:justify-end">
-              <Link
-                className={buttonClassName({
-                  className:
-                    "pointer-magnet relative isolate min-h-12 w-full max-w-[calc(var(--control-min-size)*11)] px-[var(--space-5)] py-[var(--space-3)] font-bold md:w-80",
-                })}
-                preload={false}
-                ref={revealCtaRef}
-                to="/recommendations"
-              >
-                {tasteStrings.recommendations}
-                <span
-                  aria-hidden="true"
-                  className="cta-star-border"
-                  data-animate={revealExperience.animate ? "true" : undefined}
-                >
-                  <span className="cta-star-border__light" />
-                </span>
-              </Link>
-            </div>
-          </div>
-        ) : null}
         <p
           aria-atomic="true"
           aria-live="polite"

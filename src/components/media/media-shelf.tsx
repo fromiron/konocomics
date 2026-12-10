@@ -7,6 +7,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
 } from "react";
@@ -33,6 +34,12 @@ type MediaShelfProps = Readonly<{
   headingLevel?: 2 | 3;
   controlsPlacement?: "heading" | "overlay";
   onPageChange?: (firstVisibleIndex: number) => void;
+  /**
+   * Keep the position line's space even when everything fits. A shelf of expand cards needs it:
+   * an opening card can make the track overflow, and the line must not push the page then
+   * (03 §5, 2026-12-10 audit [26]).
+   */
+  keepPositionSpace?: boolean;
 }>;
 
 type ScrollState = Readonly<{
@@ -89,6 +96,7 @@ export function MediaShelf({
   description,
   listType,
   onPageChange,
+  keepPositionSpace = false,
   title,
   trackClassName: customTrackClassName,
   trackData,
@@ -99,6 +107,7 @@ export function MediaShelf({
   const nextButtonRef = useRef<HTMLButtonElement | null>(null);
   // A focused control that disappears at its end hands focus to the opposite control.
   const pendingFocusRef = useRef<-1 | 1 | null>(null);
+  const lastScrollStateRef = useRef<ScrollState | null>(null);
   const [scrollState, setScrollState] = useState(initialScrollState);
   const updateScrollState = useCallback(() => {
     const track = trackRef.current;
@@ -116,20 +125,41 @@ export function MediaShelf({
       const shown = Math.min(rect.right, visibleRight) - Math.max(rect.left, visibleLeft);
       return shown > 0 && shown >= rect.width / 2 ? [index + 1] : [];
     });
+    // Snapping can rest the first card a few pixels past `scrollLeft` 0, so going back also needs
+    // the first card to start before the visible edge (2026-12-10 audit [48]).
+    const firstRect = cards[0]?.getBoundingClientRect();
+    const firstCardShownWhole =
+      firstRect !== undefined && firstRect.width > 0 && firstRect.left >= visibleLeft - 1;
     const next = {
       measured: true,
       hasOverflow: maximum > 1,
-      canScrollBack: track.scrollLeft > 1,
+      canScrollBack: track.scrollLeft > 1 && !firstCardShownWhole,
       canScrollForward: track.scrollLeft < maximum - 1,
       first: visible[0] ?? (cards.length > 0 ? 1 : 0),
       last: visible.at(-1) ?? cards.length,
       total: cards.length,
       controlTop: coverCentre(track, bounds.top),
     };
+    // Hand focus over only when the focused control's direction just ran out. A disabled heading
+    // control stays focusable (`aria-disabled`), so Tab can rest on one that was never usable;
+    // a handoff queued then would not run (the state is unchanged) and would later pull focus
+    // off the card the reader is on (2026-12-10 audit verification).
+    const previous = lastScrollStateRef.current;
+    lastScrollStateRef.current = next;
     const active = document.activeElement;
-    if (active !== null && active === previousButtonRef.current && !next.canScrollBack) {
+    if (
+      active !== null &&
+      active === previousButtonRef.current &&
+      previous?.canScrollBack === true &&
+      !next.canScrollBack
+    ) {
       pendingFocusRef.current = 1;
-    } else if (active !== null && active === nextButtonRef.current && !next.canScrollForward) {
+    } else if (
+      active !== null &&
+      active === nextButtonRef.current &&
+      previous?.canScrollForward === true &&
+      !next.canScrollForward
+    ) {
       pendingFocusRef.current = -1;
     }
     setScrollState((current) =>
@@ -211,6 +241,14 @@ export function MediaShelf({
     nextTarget.focus({ preventScroll: true });
     nextTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   };
+  // A card reached with Tab can sit under the edge fade or the next button: bring it fully into
+  // the track, so the position line follows the focus (WCAG 2.4.12, 2026-12-10 audit [30]).
+  const revealFocusedCard = (event: FocusEvent<HTMLElement>) => {
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !target.matches(":focus-visible")) return;
+    const card = Array.from(event.currentTarget.children).find((child) => child.contains(target));
+    card?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
   const trackClassName = cn(
     "flex snap-x gap-[var(--space-content-loose)] overflow-x-auto overscroll-x-contain scroll-smooth pb-[var(--space-3)] [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden",
     "snap-mandatory",
@@ -226,6 +264,7 @@ export function MediaShelf({
         className={cn(trackClassName, "m-0 list-none p-0", customTrackClassName)}
         data-media-shelf-track
         data-overflow={scrollState.hasOverflow || undefined}
+        onFocus={revealFocusedCard}
         onKeyDown={moveCardFocus}
         ref={setTrack}
         role="list"
@@ -239,6 +278,7 @@ export function MediaShelf({
         className={cn(trackClassName, "m-0 list-none p-0", customTrackClassName)}
         data-media-shelf-track
         data-overflow={scrollState.hasOverflow || undefined}
+        onFocus={revealFocusedCard}
         onKeyDown={moveCardFocus}
         ref={setTrack}
         role="list"
@@ -252,6 +292,7 @@ export function MediaShelf({
         className={cn(trackClassName, customTrackClassName)}
         data-media-shelf-track
         data-overflow={scrollState.hasOverflow || undefined}
+        onFocus={revealFocusedCard}
         onKeyDown={moveCardFocus}
         ref={setTrack}
       >
@@ -325,16 +366,16 @@ export function MediaShelf({
       {/* A position only means something when the shelf can scroll past what is shown. Until the
           track is measured (server render, before hydration) the line keeps its space blank, so
           an overflowing shelf does not push the page down when its position arrives. */}
-      {scrollState.measured && !scrollState.hasOverflow ? null : (
+      {scrollState.measured && !scrollState.hasOverflow && !keepPositionSpace ? null : (
         <p
           className={cn(
             "mb-[var(--space-2)] text-[length:var(--text-caption-size)] text-text-muted",
-            !scrollState.measured && "invisible",
+            !(scrollState.measured && scrollState.hasOverflow) && "invisible",
           )}
           aria-live="polite"
           aria-atomic="true"
         >
-          {scrollState.measured
+          {scrollState.measured && scrollState.hasOverflow
             ? mediaStrings.shelfPosition(scrollState.first, scrollState.last, scrollState.total)
             : "\u00a0"}
         </p>
@@ -342,8 +383,10 @@ export function MediaShelf({
       {controlsPlacement === "overlay" ? (
         // The overlay is its own stacking context: fades and controls sit over the cards but never
         // over the sticky header or anything else on the page (04 §7).
+        // The controls come before the cards in the DOM, as they do in the heading, so every
+        // shelf is tabbed in the same order (2026-12-10 audit [44]); they are drawn over the
+        // track either way.
         <div className="media-shelf-overlay relative">
-          {track}
           {scrollState.hasOverflow ? (
             <span className="pointer-events-none absolute inset-0 z-10 hidden fine-hover:block">
               <span
@@ -378,6 +421,7 @@ export function MediaShelf({
               ) : null}
             </span>
           ) : null}
+          {track}
         </div>
       ) : (
         track

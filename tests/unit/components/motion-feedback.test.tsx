@@ -108,4 +108,25 @@ describe("count-up", () => {
     const { result } = renderHook(() => useCountUp(7, false));
     expect(result.current).toBe(7);
   });
+
+  it("never counts below zero when the first frame is stamped before the run started", () => {
+    stubMedia({});
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
+    const startedAt = performance.now();
+    const { result } = renderHook(() => useCountUp(5, true));
+    const seen: number[] = [result.current];
+
+    act(() => frames.shift()?.(startedAt - 100));
+    seen.push(result.current);
+    act(() => frames.shift()?.(startedAt + 10_000));
+    seen.push(result.current);
+
+    expect(Math.min(...seen)).toBe(0);
+    expect(seen.at(-1)).toBe(5);
+  });
 });

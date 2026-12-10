@@ -32,6 +32,7 @@ export type {
   DataMutationResult,
   DataStoreCounts,
   DataTransferErrorCode,
+  DataTransferIssue,
   ExportFileV1,
   ExportProfileV1,
   ImportedProfileState,
